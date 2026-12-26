@@ -5,8 +5,7 @@
 use crate::support::vim_typing::type_keys;
 use crate::support::Suite;
 use gtk4::prelude::*;
-use lookin::vim::vim_engine::{self as engine, VimEngine};
-use lookin::vim::vim_engine_state::{reg_get, reg_store};
+use lookin::vim::vim_engine::VimEngine;
 use lookin::vim::vim_host::VimMode;
 
 pub const SUITE: Suite = Suite { name: "vim_compare", display: false, cases: &[("cases", cases)], ..Suite::BASE };
@@ -43,15 +42,15 @@ fn play(start: &str, keys: &str) -> String {
     buf.set_text(&text);
     buf.place_cursor(&buf.iter_at_offset(at as i32));
     let e = VimEngine::new(&buf, None);
-    reg_store(&e, b'"' as u32, Some(b""), lookin::vim::vim_shared::RegType::Char); // as the tool sets it
+    e.reg_store(b'"' as u32, Some(b""), lookin::vim::vim_shared::RegType::Char); // as the tool sets it
     type_keys(&e, &unescape(keys).0);
-    engine::cancel_pending(&e);
-    if matches!(engine::mode(&e), VimMode::Insert | VimMode::Replace) {
-        engine::reset(&e);
+    e.cancel_pending();
+    if matches!(e.mode(), VimMode::Insert | VimMode::Replace) {
+        e.reset();
     }
-    let mode = ["n", "i", "R", "v", "V", "^V", "c", "no"][engine::mode(&e) as usize];
-    let cur = engine::cursor(&e).0;
-    let (reg, ty) = reg_get(&e, 0).unwrap_or_default();
+    let mode = ["n", "i", "R", "v", "V", "^V", "c", "no"][e.mode() as usize];
+    let cur = e.cursor().0;
+    let (reg, ty) = e.reg_get(0).unwrap_or_default();
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), true);
     format!(
         "{}\t{},{}\t{mode}\t{}\t{}",

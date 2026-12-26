@@ -32,10 +32,8 @@ use crate::editor::line_comment::{syntax, toggle_text};
 use crate::glib::until_nul;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
-use crate::vim::vim_engine::{self as engine, VimHost};
-use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
-use crate::vim::vim_engine_map::map_timeout;
-use crate::vim::vim_engine_state::{clipboard_changed, register};
+use crate::vim::vim_engine::VimHost;
+use crate::vim::vim_engine_ex::cmdline_matches;
 use crate::vim::vim_host::ScrollCursor;
 use crate::vim::vim_host::VimMode;
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
@@ -132,13 +130,13 @@ impl EditorTab {
 
     /// The cursor of the tab's engine (None: no engine, the buffer's cursor)
     pub fn vim_cursor(self: &Rc<Self>) -> Option<gtk4::TextIter> {
-        tab_engine(self).map(|e| engine::cursor(&e).0)
+        tab_engine(self).map(|e| e.cursor().0)
     }
 
     /// The tab's engine inserts or replaces
     pub fn vim_is_inserting(self: &Rc<Self>) -> bool {
         let Some(e) = engine(self) else { return false };
-        let m = engine::mode(&e);
+        let m = e.mode();
         m == VimMode::Insert || m == VimMode::Replace
     }
 }
@@ -311,8 +309,8 @@ fn on_state_changed(tab: &Tab) {
     else {
         return;
     };
-    let m = engine::mode(&e);
-    let label = engine::mode_label(&e);
+    let m = e.mode();
+    let label = e.mode_label();
     const CLASSES: [&str; 5] =
         ["vim-mode-normal", "vim-mode-insert", "vim-mode-replace", "vim-mode-visual", "vim-mode-command"];
     for c in CLASSES {
@@ -324,7 +322,7 @@ fn on_state_changed(tab: &Tab) {
     ruler.add_css_class(class);
     mode.set_text(badge_text(m, label));
 
-    let pending = engine::pending_keys(&e);
+    let pending = e.pending_keys();
     let rec = e.shared.rec_reg.get();
     let shown = if rec != 0 { crate::vim_cat!(b"recording @", [rec as u8], b"  ", pending) } else { pending };
     showcmd.set_text(&String::from_utf8_lossy(&shown));
@@ -787,7 +785,7 @@ fn on_clipboard_read(text: Option<gtk4::glib::GString>) {
     if let Some(text) = text {
         for tab in tabs.iter().filter_map(Weak::upgrade) {
             if let Some(e) = tab_engine(&tab) {
-                clipboard_changed(&e, text.as_bytes());
+                e.clipboard_changed(text.as_bytes());
             }
         }
     }
@@ -864,7 +862,7 @@ fn clip_watch_remove(tab: &Tab) {
 
 fn cmdline_done(tab: &Tab, submit: bool) {
     let Some(e) = engine(tab) else { return };
-    if engine::mode(&e) != VimMode::Cmdline {
+    if e.mode() != VimMode::Cmdline {
         return;
     }
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
@@ -874,9 +872,9 @@ fn cmdline_done(tab: &Tab, submit: bool) {
         v.grab_focus();
     }
     if submit {
-        cmdline_submit(&e, text.as_bytes());
+        e.cmdline_submit(text.as_bytes());
     } else {
-        cmdline_cancel(&e);
+        e.cmdline_cancel();
     }
 }
 
@@ -892,7 +890,7 @@ fn on_cl_changed(tab: &Tab) {
     set(tab, |s| s.vim_hist_prefix = None);
     wild_clear(tab);
     let text = cl_entry(tab).map(|w| w.text().to_string()).unwrap_or_default();
-    cmdline_changed(&e, text.as_bytes());
+    e.cmdline_changed(text.as_bytes());
 }
 
 fn set_entry_text(tab: &Tab, text: &[u8]) {
@@ -965,7 +963,7 @@ fn on_cl_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
             return true;
         }
         if k == ctrl(b'w') {
-            let mut ws = engine::cursor(&e).0;
+            let mut ws = e.cursor().0;
             let mut we = ws;
             if !ws.starts_word() {
                 ws.backward_word_start();
@@ -974,7 +972,7 @@ fn on_cl_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
             insert_in_entry(tab, &ws.slice(&we));
             return true;
         }
-        if let Some((text, _)) = register(&e, k) {
+        if let Some((text, _)) = e.register(k) {
             let one = String::from_utf8_lossy(crate::glib::until_nul(&text)).into_owned();
             insert_in_entry(tab, one.trim_end_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']));
         }
@@ -995,14 +993,14 @@ fn on_cl_key(tab: &Tab, keyval: Key, state: ModifierType) -> bool {
     if ctrl_down && keyval == Key::u {
         wild_clear(tab);
         set_entry_text(tab, b"");
-        cmdline_changed(&e, b"");
+        e.cmdline_changed(b"");
         return true;
     }
     if keyval == Key::Up || keyval == Key::Down || (ctrl_down && (keyval == Key::p || keyval == Key::n)) {
         wild_clear(tab);
         let prefix = get(tab, |s| s.vim_hist_prefix.get_or_insert_with(|| text.clone()).clone());
         let older = keyval == Key::Up || keyval == Key::p;
-        if let Some(h) = cmdline_history(&e, if older { -1 } else { 1 }, prefix.as_bytes()) {
+        if let Some(h) = e.cmdline_history(if older { -1 } else { 1 }, prefix.as_bytes()) {
             set_entry_text(tab, &h);
         }
         return true;
@@ -1305,7 +1303,7 @@ impl VimHost for TabHost {
                 shared.host.map_timer.take(); // it is running: nothing to remove
             }
             if let Some(e) = e.upgrade() {
-                map_timeout(&e);
+                e.map_timeout();
             }
         });
         *self.map_timer.borrow_mut() = Some(id);
@@ -1438,7 +1436,7 @@ impl EditorTab {
         }
         self.tagbar_set_vim(statusline.map(Cast::upcast), commandline.map(Cast::upcast));
         if let Some(e) = tab_engine(self) {
-            engine::reset(&e);
+            e.reset();
             if started {
                 if let Err(err) = editor_vim_rc::start(&e) {
                     set_echo(self, err.message(), true);
@@ -1587,7 +1585,7 @@ impl EditorTab {
     pub fn vim_cancel_pending(self: &Rc<Self>) -> bool {
         let Some(mut had) = self.with_mode_state(|st| st.vim_ctrl_w) else { return false };
         set_ctrl_w(self, false);
-        if tab_engine(self).is_some_and(|e| engine::cancel_pending(&e)) {
+        if tab_engine(self).is_some_and(|e| e.cancel_pending()) {
             had = true;
         }
         if had {
@@ -1599,7 +1597,7 @@ impl EditorTab {
 
 /// Normal mode, no command being typed, no question of :s///c
 fn engine_idle(e: &VimEngine) -> bool {
-    engine::mode(e) == VimMode::Normal && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
+    e.mode() == VimMode::Normal && !e.confirm_pending() && e.pending_keys().is_empty()
 }
 
 impl EditorTab {
@@ -1629,7 +1627,7 @@ impl EditorTab {
         if self.with_mode_state(|st| st.vim_echo_sticky).unwrap_or(false) {
             set_echo(self, "", false); // a listing (:reg) goes away
         }
-        let handled = engine::feed(&e, k);
+        let handled = e.feed(k);
         if !self.vim_is_inserting() {
             self.code_complete_hide();
         }

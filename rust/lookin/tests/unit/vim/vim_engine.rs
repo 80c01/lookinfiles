@@ -6,10 +6,8 @@
 use crate::support::gui::buffer_text;
 use crate::support::{fail, plain_buffer, Suite};
 use gtk4::prelude::*;
-use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost, VimOptions};
-use lookin::vim::vim_engine_ex::{cmdline_cancel, cmdline_history, cmdline_matches};
-use lookin::vim::vim_engine_state::{clipboard_changed, register};
-use lookin::vim::vim_engine_visual::{select as engine_select, selection};
+use lookin::vim::vim_engine::{VimEngine, VimHost, VimOptions};
+use lookin::vim::vim_engine_ex::cmdline_matches;
 use lookin::vim::vim_error::VimError;
 use lookin::vim::vim_host::VimMode;
 use lookin::vim::vim_keys::{
@@ -152,7 +150,7 @@ fn fx_type(f: &Fixture, notation: &str) {
     let keys = String::from_utf8(from_notation(notation.as_bytes())).unwrap();
     for ch in keys.chars() {
         let k = ch as u32;
-        if engine::feed(&f.e, k) {
+        if f.e.feed(k) {
             continue;
         }
         let mut it = f.buf.iter_at_mark(&f.buf.get_insert());
@@ -173,7 +171,7 @@ fn fx_type(f: &Fixture, notation: &str) {
 }
 
 fn cursor(e: &VimEngine) -> gtk4::TextIter {
-    engine::cursor(e).0
+    e.cursor().0
 }
 
 fn fx_text(f: &Fixture, with_cursor: bool) -> String {
@@ -214,15 +212,15 @@ fn options(f: &Fixture) -> VimOptions {
 }
 
 fn mode_label(e: &VimEngine) -> Option<&'static str> {
-    Some(engine::mode_label(e))
+    Some(e.mode_label())
 }
 
 fn feed(e: &VimEngine, k: u32) -> bool {
-    engine::feed(e, k)
+    e.feed(k)
 }
 
 fn feed_keys(e: &VimEngine, keys: &str) {
-    engine::feed_internal(e, keys.as_bytes());
+    e.feed_internal(keys.as_bytes());
 }
 
 // -------------------------------------------------------------------------
@@ -231,12 +229,12 @@ fn registers_clipboard() {
     let f = fx_new("|hello world");
     fx_type(&f, "yiw");
     assert_eq!(*f.host.clipboard.borrow(), "hello");
-    assert_eq!(register(&f.e, '0' as u32).map(|r| r.0), Some(b"hello".to_vec()));
+    assert_eq!(f.e.register('0' as u32).map(|r| r.0), Some(b"hello".to_vec()));
     fx_type(&f, "\"ayy");
-    let (text, lw) = register(&f.e, 'a' as u32).unwrap();
+    let (text, lw) = f.e.register('a' as u32).unwrap();
     assert_eq!(text, b"hello world\n");
     assert!(lw);
-    clipboard_changed(&f.e, b"pasted");
+    f.e.clipboard_changed(b"pasted");
     fx_type(&f, "$p");
     assert_eq!(fx_text(&f, false), "hello worldpasted");
 }
@@ -334,22 +332,22 @@ fn substitute_confirm() {
     let f = fx_new("|aaaa");
     fx_type(&f, ":s/a/b/gc<CR>");
     assert!(messages(&f).ends_with("replace with b (y/n/a/q/l/^E/^Y)?\n"));
-    assert!(engine::confirm_pending(&f.e));
+    assert!(f.e.confirm_pending());
     fx_type(&f, "zx<CR>");
     assert_eq!(fx_text(&f, false), "aaaa");
     assert!(!feed(&f.e, ctrl(b's'))); // the application's
     fx_type(&f, "a");
-    assert!(!engine::confirm_pending(&f.e));
+    assert!(!f.e.confirm_pending());
     assert!(messages(&f).ends_with("4 substitutions on 1 line\n"));
     // the text changed by someone else: the question is dropped
     fx_type(&f, ":s/b/c/gc<CR>y");
     insert_at_cursor(&f.buf, "zz");
     fx_type(&f, "0x");
-    assert!(!engine::confirm_pending(&f.e));
+    assert!(!f.e.confirm_pending());
     assert_eq!(fx_text(&f, false), "zzbbb");
     // a question left by reset()
     fx_type(&f, ":s/b/c/gc<CR>y");
-    engine::reset(&f.e);
+    f.e.reset();
     assert_eq!(fx_text(&f, false), "zzcbb");
     fx_type(&f, "u");
     assert_eq!(fx_text(&f, false), "zzbbb");
@@ -411,7 +409,7 @@ fn ex_errors_and_host() {
 }
 
 fn history(e: &VimEngine, dir: i32) -> Option<String> {
-    cmdline_history(e, dir, b"").map(|h| String::from_utf8(h).unwrap())
+    e.cmdline_history(dir, b"").map(|h| String::from_utf8(h).unwrap())
 }
 
 /// cmdline_matches(): None when nothing completes, else the matches
@@ -455,8 +453,8 @@ fn cmdline_history_completion() {
     assert!(!c.iter().any(|m| m == "nononumber"));
     assert!(matches(&f.e, "zzz", &mut at).is_none());
     assert!(matches(&f.e, "e foo", &mut at).is_none());
-    cmdline_cancel(&f.e);
-    assert_eq!(engine::mode(&f.e), VimMode::Normal);
+    f.e.cmdline_cancel();
+    assert_eq!(f.e.mode(), VimMode::Normal);
 }
 
 fn modes_and_labels() {
@@ -473,8 +471,8 @@ fn modes_and_labels() {
     fx_type(&f, "<Esc>R");
     assert_eq!(mode_label(&f.e), Some("-- REPLACE --"));
     fx_type(&f, "<Esc>2d");
-    assert_eq!(engine::mode(&f.e), VimMode::OperatorPending);
-    assert_eq!(engine::pending_keys(&f.e), b"2d");
+    assert_eq!(f.e.mode(), VimMode::OperatorPending);
+    assert_eq!(f.e.pending_keys(), b"2d");
     fx_type(&f, "<Esc>qa");
     assert_eq!(f.e.shared.rec_reg.get(), 'a' as u32);
     fx_type(&f, "q");
@@ -496,7 +494,7 @@ fn scrolling_keys() {
     // 'scrolloff': lines kept around the cursor (0 to 9 are on screen)
     let on = |keys: &str, line: i32| {
         fx_type(&f, keys);
-        assert_eq!(engine::cursor_line(&f.e), line, "{keys}");
+        assert_eq!(f.e.cursor_line(), line, "{keys}");
     };
     on(":set so=2<CR>L", 7);
     on("9L", 1);
@@ -522,12 +520,12 @@ fn fold_commands() {
 }
 
 fn visual_range(e: &VimEngine) -> Option<(i32, i32)> {
-    selection(e).map(|(a, b)| (a.off(), b.off()))
+    e.selection().map(|(a, b)| (a.off(), b.off()))
 }
 
 fn select(f: &Fixture, from: i32, to: i32) {
-    let (s, t) = (engine::iter_at(&f.e, from), engine::iter_at(&f.e, to));
-    engine_select(&f.e, &s, &t);
+    let (s, t) = (f.e.iter_at(from), f.e.iter_at(to));
+    f.e.select(&s, &t);
 }
 
 fn select_node() {

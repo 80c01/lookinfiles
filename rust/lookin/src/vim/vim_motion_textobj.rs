@@ -2,47 +2,47 @@
 
 #![forbid(unsafe_code)]
 
-use super::vim_motion::{
-    cls_at, find_partner, first_nonblank, is_blank, line_end, on_newline, sentence, sentence_starts_at,
-};
+use super::vim_motion::{cls_at, find_partner, is_blank, on_newline, sentence_starts_at};
 use super::vim_text::{push_char, It};
 use crate::glib::{unichar_isalnum, unichar_isalpha};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 
-fn has_selection(start: &It, end: &It) -> bool {
-    start < end
-}
-
-/// Extend e over one run of characters of the same class on the line
-fn skip_run(e: &mut It, big: bool) {
-    if e.ends_line() {
-        return;
+impl It {
+    fn has_selection(&self, end: &It) -> bool {
+        self < end
     }
-    let c = cls_at(e, big);
-    while !e.ends_line() && cls_at(e, big) == c {
-        e.fwd();
-    }
-}
 
-fn skip_blanks(e: &mut It) {
-    while !e.ends_line() && is_blank(e.ch()) {
-        e.fwd();
-    }
-}
-
-/// Blanks, and the line breaks up to the next word (an empty line is one)
-fn skip_blanks_and_lines(e: &mut It) -> bool {
-    loop {
-        skip_blanks(e);
-        if !e.ends_line() {
-            return true;
+    /// Extend e over one run of characters of the same class on the line
+    fn skip_run(&mut self, big: bool) {
+        if self.ends_line() {
+            return;
         }
-        if !e.fwd() {
-            return false;
+        let c = cls_at(self, big);
+        while !self.ends_line() && cls_at(self, big) == c {
+            self.fwd();
         }
-        if e.starts_line() && e.ends_line() {
-            return true;
+    }
+
+    fn skip_blanks(&mut self) {
+        while !self.ends_line() && is_blank(self.ch()) {
+            self.fwd();
+        }
+    }
+
+    /// Blanks, and the line breaks up to the next word (an empty line is one)
+    fn skip_blanks_and_lines(&mut self) -> bool {
+        loop {
+            self.skip_blanks();
+            if !self.ends_line() {
+                return true;
+            }
+            if !self.fwd() {
+                return false;
+            }
+            if self.starts_line() && self.ends_line() {
+                return true;
+            }
         }
     }
 }
@@ -51,7 +51,7 @@ fn textobj_word(big: bool, around: bool, count: i32, start: &mut It, end: &mut I
     let (mut s, mut e) = (*start, *end);
     let mut units = 0;
     let mut from_word = false;
-    if !has_selection(start, end) {
+    if !start.has_selection(end) {
         let c0 = cls_at(&s, big);
         while !s.starts_line() {
             let mut prev = s;
@@ -64,16 +64,16 @@ fn textobj_word(big: bool, around: bool, count: i32, start: &mut It, end: &mut I
         e = s;
         units = 1;
         if !around {
-            skip_run(&mut e, big);
+            e.skip_run(big);
         } else if c0 == 0 {
             // White space and the word after it, on a next line if need be
-            if !skip_blanks_and_lines(&mut e) {
+            if !e.skip_blanks_and_lines() {
                 return false;
             }
-            skip_run(&mut e, big);
+            e.skip_run(big);
         } else {
-            skip_run(&mut e, big);
-            skip_blanks(&mut e);
+            e.skip_run(big);
+            e.skip_blanks();
             from_word = true;
         }
     }
@@ -83,14 +83,14 @@ fn textobj_word(big: bool, around: bool, count: i32, start: &mut It, end: &mut I
             return false;
         }
         if around && cls_at(&e, big) == 0 {
-            if !skip_blanks_and_lines(&mut e) {
+            if !e.skip_blanks_and_lines() {
                 return false;
             }
-            skip_run(&mut e, big);
+            e.skip_run(big);
         } else {
-            skip_run(&mut e, big);
+            e.skip_run(big);
             if around {
-                skip_blanks(&mut e);
+                e.skip_blanks();
             }
         }
         units += 1;
@@ -119,7 +119,7 @@ fn textobj_quote(q: u32, around: bool, start: &mut It, end: &mut It) -> bool {
     let mut ls = *start;
     let mut le = *start;
     ls.set_line_off(0);
-    line_end(&mut le);
+    le.line_end();
     let col = start.line_off();
     let line = ls.slice(&le);
     let chars = ucs4(&line);
@@ -195,75 +195,77 @@ fn ucs4(s: &[u8]) -> Vec<u32> {
     out
 }
 
-/// Whether a bracket opened before p closes at p or after
-fn inside(p: &It, open_c: u32, close_c: u32) -> bool {
-    let mut q = *p;
-    let mut depth = 0;
-    while q.back() {
-        let ch = q.ch();
-        if ch == close_c {
-            depth += 1;
-        } else if ch == open_c {
-            if depth == 0 {
-                return true;
-            }
-            depth -= 1;
-        }
-    }
-    false
-}
-
-/// Bracket block around p: open / close positions of the count-th level
-fn find_block(p: &It, open_c: u32, close_c: u32, count: i32) -> Option<(It, It)> {
-    let mut q = *p;
-    let mut found = 0;
-    if q.ch() == open_c {
-        found = 1;
-    } else if !inside(p, open_c, close_c) {
-        // Not in a block: the next one
-        while q.ch() != open_c {
-            if !q.fwd() || q.is_end() {
-                return None;
-            }
-        }
-        found = 1;
-    }
-    while found < count {
+impl It {
+    /// Whether a bracket opened before p closes at p or after
+    fn inside(&self, open_c: u32, close_c: u32) -> bool {
+        let mut q = *self;
         let mut depth = 0;
-        let mut hit = false;
         while q.back() {
             let ch = q.ch();
             if ch == close_c {
                 depth += 1;
             } else if ch == open_c {
                 if depth == 0 {
-                    hit = true;
-                    break;
+                    return true;
                 }
                 depth -= 1;
             }
         }
-        if !hit {
+        false
+    }
+
+    /// Bracket block around p: open / close positions of the count-th level
+    fn find_block(&self, open_c: u32, close_c: u32, count: i32) -> Option<(It, It)> {
+        let mut q = *self;
+        let mut found = 0;
+        if q.ch() == open_c {
+            found = 1;
+        } else if !self.inside(open_c, close_c) {
+            // Not in a block: the next one
+            while q.ch() != open_c {
+                if !q.fwd() || q.is_end() {
+                    return None;
+                }
+            }
+            found = 1;
+        }
+        while found < count {
+            let mut depth = 0;
+            let mut hit = false;
+            while q.back() {
+                let ch = q.ch();
+                if ch == close_c {
+                    depth += 1;
+                } else if ch == open_c {
+                    if depth == 0 {
+                        hit = true;
+                        break;
+                    }
+                    depth -= 1;
+                }
+            }
+            if !hit {
+                return None;
+            }
+            found += 1;
+        }
+        let mut c = q;
+        if !find_partner(&mut c, open_c, close_c, true) {
             return None;
         }
-        found += 1;
+        Some((q, c))
     }
-    let mut c = q;
-    if !find_partner(&mut c, open_c, close_c, true) {
-        return None;
-    }
-    Some((q, c))
-}
 
-fn line_blank_before(it: &It) -> bool {
-    let mut p = *it;
-    while !p.starts_line() {
-        p.back();
-        if !is_blank(p.ch()) {
-            return false;
+    fn line_blank_before(&self) -> bool {
+        let mut p = *self;
+        while !p.starts_line() {
+            p.back();
+            if !is_blank(p.ch()) {
+                return false;
+            }
         }
+        true
     }
-    true
 }
 
 fn textobj_block(
@@ -275,10 +277,10 @@ fn textobj_block(
     end: &mut It,
     linewise: &mut bool,
 ) -> bool {
-    let visual = has_selection(start, end);
+    let visual = start.has_selection(end);
     let cursor = *start;
     for _ in 0..50 {
-        let Some((o, c)) = find_block(&cursor, open_c, close_c, count) else { return false };
+        let Some((o, c)) = cursor.find_block(open_c, close_c, count) else { return false };
         let (mut s, mut e) = (o, c);
         let mut lw = false;
         if around {
@@ -288,7 +290,7 @@ fn textobj_block(
             if on_newline(&s) {
                 let mut after = s;
                 after.fwd();
-                if line_blank_before(&e) && after <= e {
+                if e.line_blank_before() && after <= e {
                     let mut close_line = e;
                     close_line.set_line_off(0);
                     s = after;
@@ -408,7 +410,7 @@ fn at_line(buf: &TextBuffer, line: i32) -> It {
 /// Only spaces / tabs on the line
 fn line_is_blank(buf: &TextBuffer, line: i32) -> bool {
     let mut it = at_line(buf, line);
-    first_nonblank(&mut it);
+    it.first_nonblank();
     it.ends_line()
 }
 
@@ -427,7 +429,7 @@ pub fn paragraph_lines(around: bool, count: i32, start: &It, end: &It) -> (i32, 
     let last = buf.line_count() - 1;
     let (mut s, mut e);
     let mut units = 0;
-    if has_selection(start, end) {
+    if start.has_selection(end) {
         s = start.line();
         let mut last_sel = *end;
         last_sel.back();
@@ -478,54 +480,56 @@ pub fn paragraph_lines(around: bool, count: i32, start: &It, end: &It) -> (i32, 
     (s, e)
 }
 
-/// The next character, not the end of a line that has some; false: none
-fn incl(p: &mut It) -> bool {
-    p.fwd() && !(p.ends_line() && !p.starts_line() && !p.fwd())
-}
-
-/// The previous character, not the end of a line that has some
-fn decl(p: &mut It) -> bool {
-    p.back() && !(p.ends_line() && !p.starts_line() && !p.back())
-}
-
-/// Back to the first of the blanks before p
-fn first_blank(p: &mut It) {
-    let mut q = *p;
-    while decl(&mut q) {
-        if !is_blank(q.ch()) {
-            incl(&mut q);
-            break;
-        }
+impl It {
+    /// The next character, not the end of a line that has some; false: none
+    fn incl(&mut self) -> bool {
+        self.fwd() && !(self.ends_line() && !self.starts_line() && !self.fwd())
     }
-    *p = q;
-}
 
-/// From cur on, count sentences and the blanks between them, in turn; to the
-/// last character taken
-fn sentences_forward(cur: &mut It, count: i32, mut at_start: bool) {
-    for left in (0..count).rev() {
-        sentence(cur, 1, true);
-        if at_start {
-            first_blank(cur);
+    /// The previous character, not the end of a line that has some
+    fn decl(&mut self) -> bool {
+        self.back() && !(self.ends_line() && !self.starts_line() && !self.back())
+    }
+
+    /// Back to the first of the blanks before p
+    fn first_blank(&mut self) {
+        let mut q = *self;
+        while q.decl() {
+            if !is_blank(q.ch()) {
+                q.incl();
+                break;
+            }
         }
-        if left == 0 || at_start {
-            decl(cur);
+        *self = q;
+    }
+
+    /// From cur on, count sentences and the blanks between them, in turn; to the
+    /// last character taken
+    fn sentences_forward(&mut self, count: i32, mut at_start: bool) {
+        for left in (0..count).rev() {
+            self.sentence(1, true);
+            if at_start {
+                self.first_blank();
+            }
+            if left == 0 || at_start {
+                self.decl();
+            }
+            at_start = !at_start;
         }
-        at_start = !at_start;
     }
 }
 
 fn textobj_sentence(around: bool, count: i32, start: &mut It, end: &mut It) -> bool {
-    let visual = has_selection(start, end);
+    let visual = start.has_selection(end);
     if visual {
         // The selection grows
         let mut cur = *end;
         cur.back();
         for _ in 0..count {
             let mut t = cur;
-            incl(&mut t);
+            t.incl();
             let blank = is_blank(t.ch());
-            sentences_forward(&mut cur, if around { 2 } else { 1 }, !blank);
+            cur.sentences_forward(if around { 2 } else { 1 }, !blank);
         }
         cur.fwd();
         *end = cur;
@@ -534,37 +538,37 @@ fn textobj_sentence(around: bool, count: i32, start: &mut It, end: &mut It) -> b
     let mut first = *start;
     let mut cur = *start;
     let mut next = *start;
-    sentence(&mut next, 1, true);
+    next.sentence(1, true);
     let mut p = *start;
-    while is_blank(p.ch()) && incl(&mut p) {}
+    while is_blank(p.ch()) && p.incl() {}
     let on_blank = p.same(&next) && !p.same(start);
     if on_blank {
-        first_blank(&mut first);
+        first.first_blank();
         cur = next;
     } else {
         if !sentence_starts_at(&cur) {
-            sentence(&mut cur, 1, false);
+            cur.sentence(1, false);
         }
         first = cur;
     }
     let steps = if around { count * 2 } else { count - on_blank as i32 };
     if steps > 0 {
-        sentences_forward(&mut cur, steps, true);
+        cur.sentences_forward(steps, true);
     } else {
-        decl(&mut cur);
+        cur.decl();
     }
     if around {
         if on_blank {
-            first_blank(&mut cur);
+            cur.first_blank();
             if is_blank(cur.ch()) {
-                decl(&mut cur);
+                cur.decl();
             }
         } else if !is_blank(cur.ch()) {
-            first_blank(&mut first);
+            first.first_blank();
         }
     }
     // The line break after the sentence goes with it
-    if !incl(&mut cur) {
+    if !cur.incl() {
         cur.fwd_to_end();
     }
     *start = first;

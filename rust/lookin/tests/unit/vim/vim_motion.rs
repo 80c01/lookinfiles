@@ -5,11 +5,7 @@
 use crate::support::{plain_buffer, Suite};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
-use lookin::vim::vim_motion::{
-    char_class as vim_char_class, clamp_normal, find_char, first_nonblank, line_end, line_indent, line_is_blank,
-    line_is_empty, match_pair, paragraph, sentence, set_vcol, unmatched, vcol as vim_vcol, vcol_end, word_backward,
-    word_end, word_end_backward, word_forward,
-};
+use lookin::vim::vim_motion::{char_class as vim_char_class, line_indent, line_is_blank, line_is_empty};
 use lookin::vim::vim_motion_textobj::textobj as vim_textobj;
 use lookin::vim::vim_text::It;
 
@@ -55,16 +51,16 @@ enum Kind {
 fn mv(text: &str, kind: Kind, count: i32, flag: bool, c: u32) -> i32 {
     let (_buf, mut it) = buffer_with(text);
     let ok = match kind {
-        Kind::WFwd => word_forward(&mut it, count, flag, false),
-        Kind::WFwdOp => word_forward(&mut it, count, flag, true),
-        Kind::WEnd => word_end(&mut it, count, flag),
-        Kind::WBack => word_backward(&mut it, count, flag),
-        Kind::WEndBack => word_end_backward(&mut it, count, flag),
-        Kind::Find => find_char(&mut it, c, count, flag, false, false),
-        Kind::Match => match_pair(&mut it),
-        Kind::Unmatched => unmatched(&mut it, c, count),
-        Kind::Para => paragraph(&mut it, count, flag),
-        Kind::Sent => sentence(&mut it, count, flag),
+        Kind::WFwd => it.word_forward(count, flag, false),
+        Kind::WFwdOp => it.word_forward(count, flag, true),
+        Kind::WEnd => it.word_end(count, flag),
+        Kind::WBack => it.word_backward(count, flag),
+        Kind::WEndBack => it.word_end_backward(count, flag),
+        Kind::Find => it.find_char(c, count, flag, false, false),
+        Kind::Match => it.match_pair(),
+        Kind::Unmatched => it.unmatched(c, count),
+        Kind::Para => it.paragraph(count, flag),
+        Kind::Sent => it.sentence(count, flag),
     };
     if ok {
         it.off()
@@ -87,19 +83,19 @@ fn char_class() {
 
 fn vcol() {
     let (_buf, mut it) = buffer_with("\tab日|c");
-    assert_eq!(vim_vcol(&it, 8), 12);
-    assert_eq!(vim_vcol(&it, 0), 12);
-    assert_eq!(vim_vcol(&it, 4), 8);
-    assert_eq!(vcol_end(&it, 4), 9);
+    assert_eq!(it.vcol(8), 12);
+    assert_eq!(it.vcol(0), 12);
+    assert_eq!(it.vcol(4), 8);
+    assert_eq!(it.vcol_end(4), 9);
     it.set_line_off(3);
-    assert_eq!(vcol_end(&it, 4), 8); // wide
-    set_vcol(&mut it, 7, 4);
+    assert_eq!(it.vcol_end(4), 8); // wide
+    it.set_vcol(7, 4);
     assert_eq!(it.line_off(), 3);
-    set_vcol(&mut it, 2, 4);
+    it.set_vcol(2, 4);
     assert_eq!(it.line_off(), 0);
-    set_vcol(&mut it, 99, 4);
+    it.set_vcol(99, 4);
     assert!(it.ends_line());
-    assert_eq!(vcol_end(&it, 4), 10);
+    assert_eq!(it.vcol_end(4), 10);
 }
 
 fn lines() {
@@ -112,16 +108,16 @@ fn lines() {
     assert_eq!(line_indent(b, 0, 4), 4);
     assert_eq!(line_indent(b, 3, 4), 0);
     let mut p = it;
-    first_nonblank(&mut p);
+    p.first_nonblank();
     assert_eq!(p.off(), 3);
-    line_end(&mut p);
+    p.line_end();
     assert_eq!(p.off(), 5);
-    clamp_normal(&mut p);
+    p.clamp_normal();
     assert_eq!(p.off(), 4);
     p.set_line_off(0);
     assert_eq!(p.off(), 0);
     let mut p = It(buf.iter_at_line(1).unwrap());
-    clamp_normal(&mut p); // empty line: stays
+    p.clamp_normal(); // empty line: stays
     assert_eq!(p.off(), 6);
 }
 
@@ -156,11 +152,11 @@ fn find() {
     assert_eq!(mv("|a b\nb", Kind::Find, 2, true, b'b' as u32), -1);
     assert_eq!(mv("a b a |b", Kind::Find, 1, false, b'a' as u32), 4);
     let (_buf, mut it) = buffer_with("|a b a b");
-    assert!(find_char(&mut it, b'b' as u32, 1, true, true, false));
+    assert!(it.find_char(b'b' as u32, 1, true, true, false));
     assert_eq!(it.off(), 1); // t stops before
-    assert!(find_char(&mut it, b'b' as u32, 1, true, true, true));
+    assert!(it.find_char(b'b' as u32, 1, true, true, true));
     assert_eq!(it.off(), 5); // ; skips the adjacent one
-    assert!(find_char(&mut it, b'a' as u32, 1, false, true, false));
+    assert!(it.find_char(b'a' as u32, 1, false, true, false));
     assert_eq!(it.off(), 5); // T stops after
 }
 

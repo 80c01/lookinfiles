@@ -34,8 +34,7 @@ use lookin::editor::editor::{self, editor_close_tab, editor_set_open_hook};
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_watch::editor_watch_free;
 use lookin::gtk_glue::get_data_ptr;
-use lookin::vim::vim_engine::{reset as engine_reset, VimEngine, VimOptions};
-use lookin::vim::vim_engine_ex::cmdline_cancel;
+use lookin::vim::vim_engine::{VimEngine, VimOptions};
 use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new};
 use lookin::widgets::{color_column, diff_gutter};
 use std::cell::RefCell;
@@ -562,7 +561,7 @@ fn modes() {
     keys(w, "i");
     assert_eq!(badge(w), "(INSERT)");
     assert!(has_class(part!(st.vim_sl_mode), "vim-mode-insert"));
-    engine_reset(st.vim.as_ref().unwrap());
+    st.vim.as_ref().unwrap().reset();
     keys(w, "i");
     assert_eq!(badge(w), "INSERT");
     key(w, gd::GDK_KEY_Escape, 0);
@@ -608,7 +607,7 @@ fn modes() {
     assert!(visible(part!(st.vim_cl_prompt)));
     assert!(!visible(part!(st.vim_cl_echo)));
     // the engine leaving it by itself: the entry hides
-    cmdline_cancel(st.vim.as_ref().unwrap());
+    st.vim.as_ref().unwrap().cmdline_cancel();
     assert_eq!(badge(w), "NORMAL");
     assert!(!visible(part!(st.vim_cl_entry)));
     assert!(!visible(part!(st.vim_cl_prompt)));

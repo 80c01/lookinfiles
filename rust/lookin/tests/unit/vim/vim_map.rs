@@ -2,10 +2,7 @@
 
 use crate::support::vim_typing::{buffer, shown, type_keys};
 use crate::support::Suite;
-use lookin::vim::vim_engine::{self as engine, VimEngine, VimHost};
-use lookin::vim::vim_engine_ex_cmds::ex_line;
-use lookin::vim::vim_engine_map::{map_timeout, source};
-use lookin::vim::vim_engine_state::register;
+use lookin::vim::vim_engine::{VimEngine, VimHost};
 use lookin::vim::vim_error::VimError;
 use lookin::vim::vim_map::{map_command, MapKind, Maps, MAP_INSERT, MAP_NORMAL, MAP_PENDING, MAP_VISUAL};
 use lookin::vim::vim_shared::VimShared;
@@ -79,7 +76,7 @@ fn list() {
 fn check(maps: &[&str], text: &str, keys: &str, want: &str) {
     let e = VimEngine::new(&buffer(text), None);
     for m in maps {
-        ex_line(&e, m.as_bytes());
+        e.ex_line(m.as_bytes());
     }
     type_keys(&e, keys);
     assert_eq!(shown(&e), want, "{maps:?} {keys}");
@@ -140,39 +137,39 @@ fn hosted(text: &str, shared: &Rc<VimShared>) -> (Rc<VimEngine>, Rc<Wait>) {
 
 fn waiting() {
     let (e, host) = hosted("|abc", &VimShared::new());
-    ex_line(&e, b"inoremap jk <Esc>");
-    ex_line(&e, b"nnoremap gz x");
+    e.ex_line(b"inoremap jk <Esc>");
+    e.ex_line(b"nnoremap gz x");
     type_keys(&e, "ij");
     assert!(host.on.get());
-    assert_eq!(engine::pending_keys(&e), b"j");
-    map_timeout(&e);
+    assert_eq!(e.pending_keys(), b"j");
+    e.map_timeout();
     assert!(!host.on.get());
     assert_eq!(shown(&e), "j|abc");
     // Escape: the text typed stays
     type_keys(&e, "j");
-    assert!(!engine::cancel_pending(&e));
+    assert!(!e.cancel_pending());
     type_keys(&e, "<Esc>");
     assert_eq!(shown(&e), "j|jabc");
     // ...a command is dropped
     type_keys(&e, "g");
-    assert!(engine::cancel_pending(&e) && !host.on.get());
+    assert!(e.cancel_pending() && !host.on.get());
     type_keys(&e, "x");
     assert_eq!(shown(&e), "j|abc");
     // What is recorded is what was typed
     type_keys(&e, "qqijkgzq");
-    assert_eq!(register(&e, 'q' as u32).unwrap().0, b"ijkgz");
+    assert_eq!(e.register('q' as u32).unwrap().0, b"ijkgz");
 }
 
 fn command_line() {
     let (e, host) = hosted("|abc", &VimShared::new());
-    ex_line(&e, b"nnoremap s :%s//g<Left><Left>");
-    ex_line(&e, b"nnoremap S :s/b/<C-v>x/<CR>");
+    e.ex_line(b"nnoremap s :%s//g<Left><Left>");
+    e.ex_line(b"nnoremap S :s/b/<C-v>x/<CR>");
     type_keys(&e, "s");
     assert_eq!(*host.line.borrow(), ":%s//g<2");
-    engine::reset(&e);
+    e.reset();
     // Internal: the keys go where <Left> left the cursor
     let e = VimEngine::new(&buffer("|abc"), None);
-    ex_line(&e, b"nnoremap s :s//X/<Left><Left><Left>");
+    e.ex_line(b"nnoremap s :s//X/<Left><Left><Left>");
     type_keys(&e, "sb<CR>");
     assert_eq!(shown(&e), "|aXc");
 }
@@ -181,14 +178,14 @@ fn vimrc() {
     let shared = VimShared::new();
     let (e, host) = hosted("|abc", &shared);
     let rc = b"\" comment\nset sw=2 noic \" why\n\nlet mapleader = \"\\<Space>\"\n:nnoremap <leader>x x\nsyntax on\nset number\nset tw=5";
-    assert_eq!(source(&e, rc), None);
+    assert_eq!(e.source(rc), None);
     assert_eq!((e.opt.get().shiftwidth, e.opt.get().ignorecase, e.opt.get().textwidth), (2, false, 5));
     type_keys(&e, " x");
     assert_eq!(shown(&e), "|bc");
     assert!(host.line.borrow().contains("set number;"));
-    assert_eq!(source(&e, b"set sw=3\nset bad\nnmap <A-x> y\nset sw=5").map(|(l, _)| l), Some(2));
+    assert_eq!(e.source(b"set sw=3\nset bad\nnmap <A-x> y\nset sw=5").map(|(l, _)| l), Some(2));
     assert_eq!(e.opt.get().shiftwidth, 5); // the lines after are read
-    assert_eq!(source(&e, b"autocmd BufRead * x"), Some((1, b"not supported: autocmd".to_vec())));
+    assert_eq!(e.source(b"autocmd BufRead * x"), Some((1, b"not supported: autocmd".to_vec())));
     assert_eq!(*host.messages.borrow(), "");
 }
 
@@ -196,8 +193,8 @@ fn options_shared() {
     let shared = VimShared::new();
     let (a, _) = hosted("|a", &shared);
     let (b, _) = hosted("|b", &shared);
-    ex_line(&a, b"set noic sw=3");
-    ex_line(&a, b"setlocal ts=5");
+    a.ex_line(b"set noic sw=3");
+    a.ex_line(b"setlocal ts=5");
     // Search options are the same everywhere, the others for new files
     assert_eq!((b.opt.get().ignorecase, b.opt.get().shiftwidth), (false, 4));
     let (c, _) = hosted("|c", &shared);

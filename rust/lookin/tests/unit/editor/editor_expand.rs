@@ -27,8 +27,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{App, Tab};
 use lookin::core::view_modes::EditorMode;
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine};
-use lookin::vim::vim_engine_visual::selection as vim_selection;
+use lookin::vim::vim_engine::VimEngine;
 use lookin::vim::vim_host::VimMode;
 use lookin::vim::vim_keys::KEY_ESC;
 use std::cell::{Cell, RefCell};
@@ -215,7 +214,7 @@ fn place(w: &World, a: i32, b: i32) {
 fn sel(w: &World) -> String {
     let b = &w.buffer;
     let (range, cursor) = match &w.st.vim {
-        Some(e) => (vim_selection(e).map(|(s, t)| (s.0, t.0)), vim_cursor(e).0),
+        Some(e) => (e.selection().map(|(s, t)| (s.0, t.0)), e.cursor().0),
         None => (b.selection_bounds(), b.iter_at_mark(&b.get_insert())),
     };
     match range {
@@ -465,12 +464,12 @@ fn vim() {
     let w = world_init(EditorMode::Vim, "/p/main.c", CODE);
     place(&w, 11, 11);
     assert!(run(&w, true, 2));
-    assert_eq!(vim_mode(engine(&w)), VimMode::Visual);
+    assert_eq!(engine(&w).mode(), VimMode::Visual);
     check_sel(&w, "10-16");
     assert!(run(&w, false, 1));
     check_sel(&w, "10-12");
     assert!(run(&w, false, 1));
-    assert_eq!(vim_mode(engine(&w)), VimMode::Normal);
+    assert_eq!(engine(&w).mode(), VimMode::Normal);
     check_sel(&w, "@11");
     // Up to the whole text and back, each step
     let mut grown = 0;
@@ -487,7 +486,7 @@ fn vim() {
     // Another mode, the engine kept: the buffer's selection, Vim untouched
     w.tab.mode.set(EditorMode::Notepad);
     assert!(run(&w, true, 1));
-    assert_eq!(vim_mode(engine(&w)), VimMode::Normal);
+    assert_eq!(engine(&w).mode(), VimMode::Normal);
     let (a, b) = w.buffer.selection_bounds().expect("a selection");
     assert_eq!((a.offset(), b.offset()), (10, 12));
     // The engine kept in Visual mode: it holds the buffer's selection
@@ -501,7 +500,7 @@ fn vim() {
         assert!(w.buffer.selection_bounds().is_none());
         assert_eq!(w.buffer.iter_at_mark(&w.buffer.get_insert()).offset(), after);
     }
-    vim_feed(engine(&w), KEY_ESC);
+    engine(&w).feed(KEY_ESC);
     w.tab.mode.set(EditorMode::Vim);
     place(&w, 11, 11);
     // A Vim tab without its engine: the buffer's selection

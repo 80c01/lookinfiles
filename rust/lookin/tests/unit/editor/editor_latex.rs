@@ -33,7 +33,7 @@ use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::gtk_glue::{get_data_ptr, set_data_ptr};
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
+use lookin::vim::vim_engine::VimEngine;
 use lookin::widgets::dialog::{dismiss_top, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_void, CStr};
@@ -450,12 +450,12 @@ fn enter() {
     w.tab.mode.set(EditorMode::Vim);
     set_text(buf(w), "\\begin{a}|");
     assert!(!key(w, gd::GDK_KEY_Return, 0));
-    vim_feed(&w.vim, 'A' as u32); // Insert mode, at the line end
+    w.vim.feed('A' as u32); // Insert mode, at the line end
     assert!(!key(w, gd::GDK_KEY_Return, SHF));
     assert!(!key(w, gd::GDK_KEY_b, CTL));
     assert!(key(w, gd::GDK_KEY_Return, 0));
     assert_text(w, "\\begin{a}\n    |\n\\end{a}");
-    vim_reset(&w.vim); // Insert mode left: its change closed
+    w.vim.reset(); // Insert mode left: its change closed
     buf(w).undo();
     assert_text(w, "\\begin{a}|");
     world_free(w);
@@ -947,9 +947,9 @@ fn linked_vim_and_views() {
     }
     let w = &world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EditorMode::Vim);
     // Vim's own undo replays edits: their partners come with them
-    vim_feed_keys(&w.vim, b"lllllllaxy\x1b");
+    w.vim.feed_internal(b"lllllllaxy\x1b");
     assert_text(w, "\\begin{ax|y}\n\\end{axy}" /* Escape: back one */);
-    vim_feed_keys(&w.vim, b"u");
+    w.vim.feed_internal(b"u");
     assert_plain(w, "\\begin{a}\n\\end{a}");
     world_free(w);
 

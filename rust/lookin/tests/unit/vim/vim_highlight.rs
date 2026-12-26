@@ -5,8 +5,7 @@
 use crate::support::vim_typing::{buffer, type_keys};
 use crate::support::Suite;
 use gtk4::prelude::*;
-use lookin::vim::vim_engine::{self as engine, VimEngine};
-use lookin::vim::vim_engine_ex::{cmdline_changed, highlight_search};
+use lookin::vim::vim_engine::{VimEngine, VimHost};
 use lookin::vim::vim_host::VimMode;
 use std::rc::Rc;
 use std::time::Instant;
@@ -36,7 +35,7 @@ fn ranges(e: &VimEngine) -> Vec<(i32, i32)> {
 #[track_caller]
 fn same_as_whole(e: &VimEngine, keys: &str) {
     let got = ranges(e);
-    highlight_search(e);
+    e.highlight_search();
     assert_eq!(got, ranges(e), "{keys}");
 }
 
@@ -78,7 +77,7 @@ fn changes() {
     ];
     for keys in all {
         type_keys(&e, keys);
-        if engine::mode(&e) == VimMode::Normal && !keys.starts_with(":%s") {
+        if e.mode() == VimMode::Normal && !keys.starts_with(":%s") {
             same_as_whole(&e, keys);
         }
         if keys.starts_with(":%s") {
@@ -94,7 +93,7 @@ fn long(lines: usize) -> Rc<VimEngine> {
 }
 
 struct Entry;
-impl engine::VimHost for Entry {
+impl VimHost for Entry {
     fn cmdline_open(&self, _prompt: u32, _text: &[u8]) -> bool {
         true
     }
@@ -104,10 +103,10 @@ fn typed_pattern() {
     let text = format!("|{}", "a word\n".repeat(2000));
     let e = VimEngine::new(&buffer(&text), Some(Rc::new(Entry)));
     type_keys(&e, "/");
-    cmdline_changed(&e, b"wor");
+    e.cmdline_changed(b"wor");
     let n = ranges(&e).len();
     assert!((300..700).contains(&n), "{n}");
-    lookin::vim::vim_engine_ex::cmdline_submit(&e, b"wor");
+    e.cmdline_submit(b"wor");
     assert_eq!(ranges(&e).len(), 2000);
 }
 

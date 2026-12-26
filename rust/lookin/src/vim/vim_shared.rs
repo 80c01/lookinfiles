@@ -225,8 +225,10 @@ pub fn file_mark_slot(name: u32) -> Option<usize> {
     (b'A' as u32..=b'Z' as u32).contains(&name).then(|| (name - b'A' as u32) as usize)
 }
 
-/// The file mark when it is not in the text of engine id
-pub fn file_mark_elsewhere(s: &VimShared, id: u32, name: u32) -> Option<FileMark> {
-    let m = s.file_marks.borrow()[file_mark_slot(name)?].clone()?;
-    (m.owner != id).then_some(m)
+impl VimShared {
+    /// The file mark when it is not in the text of engine id
+    pub fn file_mark_elsewhere(&self, id: u32, name: u32) -> Option<FileMark> {
+        let m = self.file_marks.borrow()[file_mark_slot(name)?].clone()?;
+        (m.owner != id).then_some(m)
+    }
 }

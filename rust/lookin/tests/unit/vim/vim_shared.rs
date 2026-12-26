@@ -3,7 +3,6 @@
 use crate::support::vim_typing::{buffer, shown, type_keys};
 use crate::support::Suite;
 use lookin::vim::vim_engine::{VimEngine, VimHost};
-use lookin::vim::vim_engine_state::register;
 use lookin::vim::vim_shared::VimShared;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -52,14 +51,14 @@ fn shared_state() {
     assert_eq!(shown(&a), "|two!\nthree"); // no "one" left there
                                            // An engine of its own shares nothing
     let c = VimEngine::new(&buffer("|z"), None);
-    assert!(register(&c, 'q' as u32).is_none());
+    assert!(c.register('q' as u32).is_none());
 }
 
 fn macro_keys() {
     let e = VimEngine::new(&buffer("|a\nb"), None);
     type_keys(&e, "qqAx y<C-w>z<CR>w<Tab>v<BS><Esc>jq");
     assert_eq!(
-        register(&e, 'q' as u32).unwrap().0,
+        e.register('q' as u32).unwrap().0,
         lookin::vim::vim_keys::from_notation(b"Ax y<C-w>z<CR>w<Tab>v<BS><Esc>j")
     );
     type_keys(&e, "@q");

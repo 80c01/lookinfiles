@@ -8,7 +8,6 @@ use crate::editor::editor_defs::app_base_dir;
 use crate::editor::editor_vim_files::ExError;
 use crate::glib::{dirname, path_from_bytes};
 use crate::vim::vim_engine::VimEngine;
-use crate::vim::vim_engine_map::{apply_view_options, source};
 use std::cell::Cell;
 use std::path::PathBuf;
 
@@ -24,7 +23,7 @@ fn vimrc_path() -> PathBuf {
 fn run(e: &VimEngine, path: &PathBuf) -> Result<(), ExError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let text = std::fs::read(path).map_err(|_| format!("E484: Can't open file {}", path.display()))?;
-    match source(e, &text) {
+    match e.source(&text) {
         Some((line, err)) => Err(format!("{name}, line {line}: {}", String::from_utf8_lossy(&err)).into()),
         None => Ok(()),
     }
@@ -37,7 +36,7 @@ pub fn start(e: &VimEngine) -> Result<(), ExError> {
         let path = vimrc_path();
         return if path.is_file() { run(e, &path) } else { Ok(()) };
     }
-    apply_view_options(e);
+    e.apply_view_options();
     Ok(())
 }
 

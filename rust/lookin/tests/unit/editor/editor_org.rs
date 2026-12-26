@@ -25,7 +25,7 @@ use lookin::core::view_modes::EditorMode;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_modes_private::{EmacsMiniMode, EmacsPrefix, ModeState};
 use lookin::test_hooks;
-use lookin::vim::vim_engine::{feed as vim_feed, reset as vim_reset, VimEngine};
+use lookin::vim::vim_engine::VimEngine;
 use std::cell::RefCell;
 
 pub const SUITE: Suite = Suite {
@@ -98,9 +98,9 @@ fn set_inserting(w: &World, on: bool) {
     }
     let e = w.st.vim.clone().unwrap();
     let at = w.buffer.iter_at_mark(&w.buffer.get_insert()).offset();
-    vim_reset(&e);
+    e.reset();
     if on {
-        vim_feed(&e, 'i' as u32);
+        e.feed('i' as u32);
     }
     w.buffer.place_cursor(&w.buffer.iter_at_offset(at));
 }

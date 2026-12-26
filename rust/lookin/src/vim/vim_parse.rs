@@ -334,6 +334,117 @@ fn is_digit(k: u32, first_too: bool) -> bool {
     (k >= '1' as u32 && k <= '9' as u32) || (k == '0' as u32 && first_too)
 }
 
+/// Done when the command of end keys is the whole of them
+fn whole(keys: &[u32], end: usize) -> ParseState {
+    if end == keys.len() {
+        ParseState::Done
+    } else {
+        ParseState::Invalid
+    }
+}
+
+/// A command of Visual mode, its count and register read
+fn parse_visual(keys: &[u32], pos: usize, recording: bool, out: &mut VimCmd) -> ParseState {
+    if keys[pos] == 'g' as u32 && keys.get(pos + 1) == Some(&('S' as u32)) {
+        return parse_pair(keys, pos + 2, out);
+    }
+    let (used, st) = parse_textobj(keys, pos, out);
+    if st == ParseState::Incomplete {
+        return st;
+    }
+    if st == ParseState::Done {
+        out.kind = CmdKind::Textobj;
+        return whole(keys, pos + used);
+    }
+    let (used, st) = parse_motion(keys, pos, out);
+    if st == ParseState::Done {
+        out.kind = CmdKind::Motion;
+        return whole(keys, pos + used);
+    }
+    let (_, st2) = parse_simple(keys, pos, true, recording, out);
+    if st2 == ParseState::Done {
+        out.kind = CmdKind::Simple;
+        return ParseState::Done;
+    }
+    if st == ParseState::Incomplete || st2 == ParseState::Incomplete {
+        ParseState::Incomplete
+    } else {
+        ParseState::Invalid
+    }
+}
+
+/// What follows operator op: a count, a motion, a text object, itself (dd)
+fn parse_operand(keys: &[u32], mut p: usize, op: [u32; 2], out: &mut VimCmd) -> ParseState {
+    let n = keys.len();
+    let count1 = out.count;
+    let mut count2 = 0;
+    loop {
+        if p >= n {
+            return ParseState::Incomplete;
+        }
+        let k = keys[p];
+        if is_digit(k, count2 > 0) {
+            count2 = add_digit(count2, k);
+            p += 1;
+            continue;
+        }
+        if k == 'v' as u32 || k == 'V' as u32 || k == ctrl(b'v') {
+            out.force = k;
+            p += 1;
+            continue;
+        }
+        break;
+    }
+    if count2 > 0 {
+        out.count = if count1 > 0 { count1.wrapping_mul(count2) } else { count2 };
+    }
+    if keys[p] == KEY_ESC {
+        return ParseState::Invalid;
+    }
+    if op[1] == 0 && in_set(op[0], "dcy") && keys[p] == 's' as u32 && out.force == 0 {
+        return parse_surround(keys, p + 1, out);
+    }
+    // Doubled: dd, >>, g~~ / g~g~
+    if op[1] == 0 && keys[p] == op[0] {
+        out.kind = CmdKind::OperatorLines;
+        return whole(keys, p + 1);
+    }
+    if op[1] != 0 {
+        if keys[p] == op[1] {
+            out.kind = CmdKind::OperatorLines;
+            return whole(keys, p + 1);
+        }
+        if keys[p] == 'g' as u32 {
+            if p + 1 >= n {
+                return ParseState::Incomplete;
+            }
+            if keys[p + 1] == op[1] {
+                out.kind = CmdKind::OperatorLines;
+                return whole(keys, p + 2);
+            }
+        }
+    }
+    if keys[p] == 'g' as u32 && keys.get(p + 1).is_some_and(|&k| in_set(k, "nN")) {
+        out.kind = CmdKind::Operator;
+        out.key = [keys[p], keys[p + 1]];
+        return whole(keys, p + 2);
+    }
+    let (used, st) = parse_textobj(keys, p, out);
+    if st == ParseState::Incomplete {
+        return st;
+    }
+    if st == ParseState::Done {
+        out.kind = CmdKind::Operator;
+        return whole(keys, p + used);
+    }
+    let (used, st) = parse_motion(keys, p, out);
+    if st == ParseState::Done {
+        out.kind = CmdKind::Operator;
+        return whole(keys, p + used);
+    }
+    st
+}
+
 pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> ParseState {
     *out = VimCmd::default();
     let n = keys.len();
@@ -364,35 +475,9 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> P
         break;
     }
     out.count = count1;
-    let whole = |end: usize| if end == n { ParseState::Done } else { ParseState::Invalid };
 
     if visual {
-        if keys[pos] == 'g' as u32 && keys.get(pos + 1) == Some(&('S' as u32)) {
-            return parse_pair(keys, pos + 2, out);
-        }
-        let (used, st) = parse_textobj(keys, pos, out);
-        if st == ParseState::Incomplete {
-            return st;
-        }
-        if st == ParseState::Done {
-            out.kind = CmdKind::Textobj;
-            return whole(pos + used);
-        }
-        let (used, st) = parse_motion(keys, pos, out);
-        if st == ParseState::Done {
-            out.kind = CmdKind::Motion;
-            return whole(pos + used);
-        }
-        let (_, st2) = parse_simple(keys, pos, true, recording, out);
-        if st2 == ParseState::Done {
-            out.kind = CmdKind::Simple;
-            return ParseState::Done;
-        }
-        return if st == ParseState::Incomplete || st2 == ParseState::Incomplete {
-            ParseState::Incomplete
-        } else {
-            ParseState::Invalid
-        };
+        return parse_visual(keys, pos, recording, out);
     }
 
     // Operator pending
@@ -404,84 +489,18 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> P
     }
     if st == ParseState::Done {
         out.op = op;
-        let mut p = pos + used;
-        let mut count2 = 0;
-        loop {
-            if p >= n {
-                return ParseState::Incomplete;
-            }
-            let k = keys[p];
-            if is_digit(k, count2 > 0) {
-                count2 = add_digit(count2, k);
-                p += 1;
-                continue;
-            }
-            if k == 'v' as u32 || k == 'V' as u32 || k == ctrl(b'v') {
-                out.force = k;
-                p += 1;
-                continue;
-            }
-            break;
-        }
-        if count2 > 0 {
-            out.count = if count1 > 0 { count1.wrapping_mul(count2) } else { count2 };
-        }
-        if keys[p] == KEY_ESC {
-            return ParseState::Invalid;
-        }
-        if op[1] == 0 && in_set(op[0], "dcy") && keys[p] == 's' as u32 && out.force == 0 {
-            return parse_surround(keys, p + 1, out);
-        }
-        // Doubled: dd, >>, g~~ / g~g~
-        if op[1] == 0 && keys[p] == op[0] {
-            out.kind = CmdKind::OperatorLines;
-            return whole(p + 1);
-        }
-        if op[1] != 0 {
-            if keys[p] == op[1] {
-                out.kind = CmdKind::OperatorLines;
-                return whole(p + 1);
-            }
-            if keys[p] == 'g' as u32 {
-                if p + 1 >= n {
-                    return ParseState::Incomplete;
-                }
-                if keys[p + 1] == op[1] {
-                    out.kind = CmdKind::OperatorLines;
-                    return whole(p + 2);
-                }
-            }
-        }
-        if keys[p] == 'g' as u32 && keys.get(p + 1).is_some_and(|&k| in_set(k, "nN")) {
-            out.kind = CmdKind::Operator;
-            out.key = [keys[p], keys[p + 1]];
-            return whole(p + 2);
-        }
-        let (used, st) = parse_textobj(keys, p, out);
-        if st == ParseState::Incomplete {
-            return st;
-        }
-        if st == ParseState::Done {
-            out.kind = CmdKind::Operator;
-            return whole(p + used);
-        }
-        let (used, st) = parse_motion(keys, p, out);
-        if st == ParseState::Done {
-            out.kind = CmdKind::Operator;
-            return whole(p + used);
-        }
-        return st;
+        return parse_operand(keys, pos + used, op, out);
     }
 
     let (used, st) = parse_motion(keys, pos, out);
     if st == ParseState::Done {
         out.kind = CmdKind::Motion;
-        return whole(pos + used);
+        return whole(keys, pos + used);
     }
     let (used, st2) = parse_simple(keys, pos, false, recording, out);
     if st2 == ParseState::Done {
         out.kind = CmdKind::Simple;
-        return whole(pos + used);
+        return whole(keys, pos + used);
     }
     if st == ParseState::Incomplete || st2 == ParseState::Incomplete {
         ParseState::Incomplete

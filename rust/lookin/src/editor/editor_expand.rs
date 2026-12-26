@@ -18,8 +18,7 @@ use crate::core::app_types::{App, EditorTab};
 use crate::core::view_modes::EditorMode;
 use crate::gettext::tr_static;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::vim::vim_engine::{cursor, feed as vim_feed, VimEngine};
-use crate::vim::vim_engine_visual::{select as vim_select, selection as vim_selection};
+use crate::vim::vim_engine::VimEngine;
 use crate::vim::vim_text::It;
 use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
@@ -117,10 +116,10 @@ fn vim_of(t: &Shown) -> Option<std::rc::Rc<VimEngine>> {
 /// The selection now (a point when there is none)
 fn current(t: &Shown) -> Span {
     let (s, e) = if let Some(vim) = vim_of(t) {
-        match vim_selection(&vim) {
+        match vim.selection() {
             Some((s, e)) => (s.0, e.0),
             None => {
-                let c = cursor(&vim).0;
+                let c = vim.cursor().0;
                 (c, c)
             }
         }
@@ -137,7 +136,7 @@ fn apply(t: &Shown, x: &X, span: Span) {
     let s = t.buffer.iter_at_offset(span.start);
     let e = t.buffer.iter_at_offset(span.end);
     if let Some(vim) = vim_of(t) {
-        vim_select(&vim, &It(s), &It(e));
+        vim.select(&It(s), &It(e));
     } else {
         t.buffer.select_range(&e, &s);
     }
@@ -279,7 +278,7 @@ fn expand_run(t: &Shown, x: &X, grow_it: bool, count: i32) -> bool {
                 // Back to no selection: the cursor where it was
                 let it = t.buffer.iter_at_offset(back.start);
                 if let Some(vim) = vim_of(t) {
-                    vim_feed(&vim, VIM_KEY_ESC); // leaves Visual mode
+                    vim.feed(VIM_KEY_ESC); // leaves Visual mode
                 }
                 t.buffer.place_cursor(&it);
                 x.borrow_mut().applied = current(t);

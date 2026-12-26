@@ -10,25 +10,15 @@
 
 #![forbid(unsafe_code)]
 
-use super::vim_engine_ex::{
-    cmdline_cancel, cmdline_submit, confirm_end, confirm_key, highlight_changes, highlight_search, word_under_cursor,
-};
-use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
-use super::vim_engine_map::{cmdline_key, drop_held, map_key};
-use super::vim_engine_motions::{do_motion, move_cursor, Motion};
-use super::vim_engine_normal::{exec_simple, open_cmdline_for};
-use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, motion_range};
+use super::vim_engine_motions::Motion;
 pub use super::vim_engine_state::*;
-use super::vim_engine_surround::exec_surround;
-use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
 use super::vim_error::VimError;
 use super::vim_ex::join_search;
 use super::vim_host::NoHost;
 pub use super::vim_host::{ScrollCursor, VimHost, VimMode};
 use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL};
-use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
-use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
+use super::vim_shared::{Options, VimShared};
 pub use super::vim_shared::{RegType, VimOptions};
 pub use super::vim_text::Z;
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
@@ -225,19 +215,23 @@ pub fn is_blank_char(c: u32) -> bool {
     c == b' ' as u32 || c == b'\t' as u32
 }
 
-pub fn is_insert(m: VimMode) -> bool {
-    m == VimMode::Insert || m == VimMode::Replace
+impl VimMode {
+    pub fn is_insert(self) -> bool {
+        self == VimMode::Insert || self == VimMode::Replace
+    }
+
+    pub fn is_visual(self) -> bool {
+        self == VimMode::Visual || self == VimMode::VisualLine || self == VimMode::VisualBlock
+    }
 }
 
-pub fn is_visual(m: VimMode) -> bool {
-    m == VimMode::Visual || m == VimMode::VisualLine || m == VimMode::VisualBlock
-}
-
-pub fn count1(cmd: &VimCmd) -> i32 {
-    if cmd.count > 0 {
-        cmd.count
-    } else {
-        1
+impl VimCmd {
+    pub fn count1(&self) -> i32 {
+        if self.count > 0 {
+            self.count
+        } else {
+            1
+        }
     }
 }
 
@@ -260,105 +254,107 @@ pub fn chars(s: &[u8]) -> Vec<u32> {
     out
 }
 
-pub fn iter_at(e: &VimEngine, offset: i32) -> It {
-    at_offset(&e.buf, offset)
-}
+impl VimEngine {
+    pub fn iter_at(&self, offset: i32) -> It {
+        at_offset(&self.buf, offset)
+    }
 
-pub fn iter_line(e: &VimEngine, line: i32) -> It {
-    at_line(&e.buf, line)
-}
+    pub fn iter_line(&self, line: i32) -> It {
+        at_line(&self.buf, line)
+    }
 
-pub fn place_cursor(e: &VimEngine, it: &It) {
-    e.buf.place_cursor(&it.0);
-}
+    pub fn place_cursor(&self, it: &It) {
+        self.buf.place_cursor(&it.0);
+    }
 
-pub fn move_mark(e: &VimEngine, mark: &gtk4::TextMark, it: &It) {
-    e.buf.move_mark(mark, &it.0);
-}
+    pub fn move_mark(&self, mark: &gtk4::TextMark, it: &It) {
+        self.buf.move_mark(mark, &it.0);
+    }
 
-pub fn create_mark(e: &VimEngine, it: &It) -> gtk4::TextMark {
-    e.buf.create_mark(None, &it.0, true)
-}
+    pub fn create_mark(&self, it: &It) -> gtk4::TextMark {
+        self.buf.create_mark(None, &it.0, true)
+    }
 
-pub fn delete_mark(e: &VimEngine, mark: &gtk4::TextMark) {
-    e.buf.delete_mark(mark);
-}
+    pub fn delete_mark(&self, mark: &gtk4::TextMark) {
+        self.buf.delete_mark(mark);
+    }
 
-/// The iterator at a mark of the engine's buffer
-pub fn mark_iter(e: &VimEngine, mark: &gtk4::TextMark) -> It {
-    at_mark(&e.buf, mark)
-}
+    /// The iterator at a mark of the engine's buffer
+    pub fn mark_iter(&self, mark: &gtk4::TextMark) -> It {
+        at_mark(&self.buf, mark)
+    }
 
-/// Move a mark held in a field to it (created the first time)
-pub fn set_field_mark(e: &VimEngine, field: &RefCell<Option<gtk4::TextMark>>, it: &It) {
-    let old = field.borrow().clone();
-    match old {
-        Some(m) => move_mark(e, &m, it),
-        None => {
-            let m = create_mark(e, it);
-            *field.borrow_mut() = Some(m);
+    /// Move a mark held in a field to it (created the first time)
+    pub fn set_field_mark(&self, field: &RefCell<Option<gtk4::TextMark>>, it: &It) {
+        let old = field.borrow().clone();
+        match old {
+            Some(m) => self.move_mark(&m, it),
+            None => {
+                let m = self.create_mark(it);
+                *field.borrow_mut() = Some(m);
+            }
         }
     }
-}
 
-/// The iterator at a mark held in a field (the cursor when it has none)
-pub fn field_mark_iter(e: &VimEngine, field: &RefCell<Option<gtk4::TextMark>>) -> It {
-    opt_mark_iter(e, field).unwrap_or_else(|| cursor(e))
-}
-
-/// The iterator at a mark held in a field (None: no mark)
-pub fn opt_mark_iter(e: &VimEngine, mark: &RefCell<Option<gtk4::TextMark>>) -> Option<It> {
-    let m = mark.borrow().clone();
-    m.map(|m| at_mark(&e.buf, &m))
-}
-
-pub fn char_count(e: &VimEngine) -> i32 {
-    e.buf.char_count()
-}
-
-pub fn bounds(e: &VimEngine) -> (It, It) {
-    let (s, t) = e.buf.bounds();
-    (It(s), It(t))
-}
-
-pub fn remove_tag_everywhere(e: &VimEngine, tag: &gtk4::TextTag) {
-    let (s, t) = bounds(e);
-    e.buf.remove_tag(tag, &s.0, &t.0);
-}
-
-pub fn begin_user_action(e: &VimEngine) {
-    e.buf.begin_user_action();
-}
-
-pub fn end_user_action(e: &VimEngine) {
-    e.buf.end_user_action();
-}
-
-pub fn modified(e: &VimEngine) -> bool {
-    e.buf.is_modified()
-}
-
-/// The host (a clone: it may replace itself while it runs)
-pub fn host(e: &VimEngine) -> Rc<dyn VimHost> {
-    e.host.borrow().clone()
-}
-
-/// The host's file name ("%" register, Ctrl-G), None when it has none
-pub fn host_file_name(e: &VimEngine) -> Option<Vec<u8>> {
-    host(e).file_name()
-}
-
-/// The host's visible lines: (known, first, last) with the given defaults
-pub fn host_visible_lines(e: &VimEngine, first: i32, last: i32) -> (bool, i32, i32) {
-    match host(e).visible_lines() {
-        Some((f, l)) => (true, f, l),
-        None => (false, first, last),
+    /// The iterator at a mark held in a field (the cursor when it has none)
+    pub fn field_mark_iter(&self, field: &RefCell<Option<gtk4::TextMark>>) -> It {
+        self.opt_mark_iter(field).unwrap_or_else(|| self.cursor())
     }
-}
 
-/// 'scrolloff', at most half of the lines on screen, first to last
-pub fn scroll_margin(e: &VimEngine, first: i32, last: i32) -> i32 {
-    e.opt.get().scrolloff.clamp(0, ((last - first) / 2).max(0))
+    /// The iterator at a mark held in a field (None: no mark)
+    pub fn opt_mark_iter(&self, mark: &RefCell<Option<gtk4::TextMark>>) -> Option<It> {
+        let m = mark.borrow().clone();
+        m.map(|m| at_mark(&self.buf, &m))
+    }
+
+    pub fn char_count(&self) -> i32 {
+        self.buf.char_count()
+    }
+
+    pub fn bounds(&self) -> (It, It) {
+        let (s, t) = self.buf.bounds();
+        (It(s), It(t))
+    }
+
+    pub fn remove_tag_everywhere(&self, tag: &gtk4::TextTag) {
+        let (s, t) = self.bounds();
+        self.buf.remove_tag(tag, &s.0, &t.0);
+    }
+
+    pub fn begin_user_action(&self) {
+        self.buf.begin_user_action();
+    }
+
+    pub fn end_user_action(&self) {
+        self.buf.end_user_action();
+    }
+
+    pub fn modified(&self) -> bool {
+        self.buf.is_modified()
+    }
+
+    /// The host (a clone: it may replace itself while it runs)
+    pub fn host(&self) -> Rc<dyn VimHost> {
+        self.host.borrow().clone()
+    }
+
+    /// The host's file name ("%" register, Ctrl-G), None when it has none
+    pub fn host_file_name(&self) -> Option<Vec<u8>> {
+        self.host().file_name()
+    }
+
+    /// The host's visible lines: (known, first, last) with the given defaults
+    pub fn host_visible_lines(&self, first: i32, last: i32) -> (bool, i32, i32) {
+        match self.host().visible_lines() {
+            Some((f, l)) => (true, f, l),
+            None => (false, first, last),
+        }
+    }
+
+    /// 'scrolloff', at most half of the lines on screen, first to last
+    pub fn scroll_margin(&self, first: i32, last: i32) -> i32 {
+        self.opt.get().scrolloff.clamp(0, ((last - first) / 2).max(0))
+    }
 }
 
 /// host.ex_command(name, bang, args, error): None when the host has none;
@@ -370,169 +366,171 @@ pub fn host_ex(
     args: &[u8],
     want_err: bool,
 ) -> Option<(bool, Option<VimError>)> {
-    host(e).ex_command(until_nul(name), bang, until_nul(args), want_err)
+    e.host().ex_command(until_nul(name), bang, until_nul(args), want_err)
 }
 
-pub fn state_changed(e: &VimEngine) {
-    host(e).state_changed();
-}
-
-/// A message in the command line area (error: the command failed)
-pub fn message(e: &VimEngine, error: bool, text: &[u8]) {
-    if error {
-        e.beeped.set(true);
+impl VimEngine {
+    pub fn state_changed(&self) {
+        self.host().state_changed();
     }
-    if e.sourcing.get() {
+
+    /// A message in the command line area (error: the command failed)
+    pub fn message(&self, error: bool, text: &[u8]) {
         if error {
-            e.source_error.borrow_mut().get_or_insert_with(|| text.to_vec());
+            self.beeped.set(true);
         }
-        return;
+        if self.sourcing.get() {
+            if error {
+                self.source_error.borrow_mut().get_or_insert_with(|| text.to_vec());
+            }
+            return;
+        }
+        self.host().message(until_nul(text), error);
     }
-    host(e).message(until_nul(text), error);
-}
 
-pub fn beep(e: &VimEngine) {
-    e.beeped.set(true);
-}
-
-/// The error of a host command (empty: the host showed it)
-pub fn host_error(e: &VimEngine, err: &[u8]) {
-    if err.is_empty() {
-        beep(e);
-    } else {
-        message(e, true, err);
+    pub fn beep(&self) {
+        self.beeped.set(true);
     }
-}
 
-/// The engine's buffer, borrowed as a gtk4-rs object
-pub fn gbuf(e: &VimEngine) -> &gtk4::TextBuffer {
-    &e.buf
-}
-
-pub fn cursor(e: &VimEngine) -> It {
-    It(e.buf.iter_at_mark(&e.buf.get_insert()))
-}
-
-pub fn cursor_line(e: &VimEngine) -> i32 {
-    cursor(e).line()
-}
-
-pub fn last_line(e: &VimEngine) -> i32 {
-    e.buf.line_count() - 1
-}
-
-pub fn set_cursor(e: &VimEngine, it: &It) {
-    place_cursor(e, it);
-    if is_visual(e.mode.get()) {
-        update_visual(e);
+    /// The error of a host command (empty: the host showed it)
+    pub fn host_error(&self, err: &[u8]) {
+        if err.is_empty() {
+            self.beep();
+        } else {
+            self.message(true, err);
+        }
     }
-}
 
-pub fn remember_column(e: &VimEngine) {
-    let it = cursor(e);
-    e.curswant.set(vcol(&it, e.opt.get().tabstop));
-    e.want_eol.set(false);
-}
-
-pub fn set_cursor_line(e: &VimEngine, mut line: i32, nonblank: bool) {
-    if line < 0 {
-        line = 0;
+    /// The engine's buffer, borrowed as a gtk4-rs object
+    pub fn gbuf(&self) -> &gtk4::TextBuffer {
+        &self.buf
     }
-    if line > last_line(e) {
-        line = last_line(e);
+
+    pub fn cursor(&self) -> It {
+        It(self.buf.iter_at_mark(&self.buf.get_insert()))
     }
-    let mut it = iter_line(e, line);
-    if nonblank {
-        first_nonblank(&mut it);
+
+    pub fn cursor_line(&self) -> i32 {
+        self.cursor().line()
     }
-    if !is_insert(e.mode.get()) {
-        clamp_normal(&mut it);
+
+    pub fn last_line(&self) -> i32 {
+        self.buf.line_count() - 1
     }
-    set_cursor(e, &it);
-    remember_column(e);
-}
 
-pub fn clamp_cursor(e: &VimEngine) {
-    let it = cursor(e);
-    let mut c = it;
-    clamp_normal(&mut c);
-    if !c.same(&it) {
-        place_cursor(e, &c);
+    pub fn set_cursor(&self, it: &It) {
+        self.place_cursor(it);
+        if self.mode.get().is_visual() {
+            self.update_visual();
+        }
     }
-}
 
-pub fn line_text(e: &VimEngine, line: i32) -> Vec<u8> {
-    let s = iter_line(e, line);
-    let mut t = s;
-    line_end(&mut t);
-    buf_slice(&e.buf, &s, &t)
-}
-
-pub fn slice(e: &VimEngine, a: i32, b: i32) -> Vec<u8> {
-    let s = iter_at(e, a);
-    let t = iter_at(e, b);
-    buf_slice(&e.buf, &s, &t)
-}
-
-/// Insert text at `at` (moved after it), not recorded as typed
-pub fn insert_text(e: &VimEngine, at: &mut It, text: &[u8]) {
-    let text = until_nul(text);
-    if text.is_empty() {
-        return;
+    pub fn remember_column(&self) {
+        let it = self.cursor();
+        self.curswant.set(it.vcol(self.opt.get().tabstop));
+        self.want_eol.set(false);
     }
-    // GTK takes valid UTF-8 only (it refuses the rest)
-    let Ok(text) = std::str::from_utf8(text) else { return };
-    e.self_edit.set(e.self_edit.get() + 1);
-    e.buf.insert(&mut at.0, text);
-    e.self_edit.set(e.self_edit.get() - 1);
-}
 
-/// Delete [s, t) (both left at the deletion point)
-pub fn delete(e: &VimEngine, s: &mut It, t: &mut It) {
-    if s.same(t) {
-        return;
+    pub fn set_cursor_line(&self, mut line: i32, nonblank: bool) {
+        if line < 0 {
+            line = 0;
+        }
+        if line > self.last_line() {
+            line = self.last_line();
+        }
+        let mut it = self.iter_line(line);
+        if nonblank {
+            it.first_nonblank();
+        }
+        if !self.mode.get().is_insert() {
+            it.clamp_normal();
+        }
+        self.set_cursor(&it);
+        self.remember_column();
     }
-    e.self_edit.set(e.self_edit.get() + 1);
-    e.buf.delete(&mut s.0, &mut t.0);
-    e.self_edit.set(e.self_edit.get() - 1);
-}
 
-pub fn insert_at_cursor(e: &VimEngine, text: &[u8]) {
-    let mut it = cursor(e);
-    insert_text(e, &mut it, text);
-    place_cursor(e, &it);
-}
-
-fn make_indent(e: &VimEngine, mut width: i32) -> Vec<u8> {
-    let mut s = Vec::new();
-    if width < 0 {
-        width = 0;
+    pub fn clamp_cursor(&self) {
+        let it = self.cursor();
+        let mut c = it;
+        c.clamp_normal();
+        if !c.same(&it) {
+            self.place_cursor(&c);
+        }
     }
-    if !e.opt.get().expandtab && e.opt.get().tabstop > 0 {
-        push_n(&mut s, b'\t', width / e.opt.get().tabstop);
-        width %= e.opt.get().tabstop;
+
+    pub fn line_text(&self, line: i32) -> Vec<u8> {
+        let s = self.iter_line(line);
+        let mut t = s;
+        t.line_end();
+        buf_slice(&self.buf, &s, &t)
     }
-    push_n(&mut s, b' ', width);
-    s
-}
 
-/// Leading white space of a line as text
-pub fn line_indent_text(e: &VimEngine, line: i32) -> Vec<u8> {
-    let s = iter_line(e, line);
-    let mut t = s;
-    first_nonblank(&mut t);
-    buf_slice(&e.buf, &s, &t)
-}
+    pub fn slice(&self, a: i32, b: i32) -> Vec<u8> {
+        let s = self.iter_at(a);
+        let t = self.iter_at(b);
+        buf_slice(&self.buf, &s, &t)
+    }
 
-pub fn set_line_indent(e: &VimEngine, line: i32, width: i32) {
-    let mut s = iter_line(e, line);
-    let mut t = s;
-    first_nonblank(&mut t);
-    let old = buf_slice(&e.buf, &s, &t);
-    let ind = make_indent(e, width);
-    if old != ind {
-        delete(e, &mut s, &mut t);
-        insert_text(e, &mut s, &ind);
+    /// Insert text at `at` (moved after it), not recorded as typed
+    pub fn insert_text(&self, at: &mut It, text: &[u8]) {
+        let text = until_nul(text);
+        if text.is_empty() {
+            return;
+        }
+        // GTK takes valid UTF-8 only (it refuses the rest)
+        let Ok(text) = std::str::from_utf8(text) else { return };
+        self.self_edit.set(self.self_edit.get() + 1);
+        self.buf.insert(&mut at.0, text);
+        self.self_edit.set(self.self_edit.get() - 1);
+    }
+
+    /// Delete [s, t) (both left at the deletion point)
+    pub fn delete(&self, s: &mut It, t: &mut It) {
+        if s.same(t) {
+            return;
+        }
+        self.self_edit.set(self.self_edit.get() + 1);
+        self.buf.delete(&mut s.0, &mut t.0);
+        self.self_edit.set(self.self_edit.get() - 1);
+    }
+
+    pub fn insert_at_cursor(&self, text: &[u8]) {
+        let mut it = self.cursor();
+        self.insert_text(&mut it, text);
+        self.place_cursor(&it);
+    }
+
+    fn make_indent(&self, mut width: i32) -> Vec<u8> {
+        let mut s = Vec::new();
+        if width < 0 {
+            width = 0;
+        }
+        if !self.opt.get().expandtab && self.opt.get().tabstop > 0 {
+            push_n(&mut s, b'\t', width / self.opt.get().tabstop);
+            width %= self.opt.get().tabstop;
+        }
+        push_n(&mut s, b' ', width);
+        s
+    }
+
+    /// Leading white space of a line as text
+    pub fn line_indent_text(&self, line: i32) -> Vec<u8> {
+        let s = self.iter_line(line);
+        let mut t = s;
+        t.first_nonblank();
+        buf_slice(&self.buf, &s, &t)
+    }
+
+    pub fn set_line_indent(&self, line: i32, width: i32) {
+        let mut s = self.iter_line(line);
+        let mut t = s;
+        t.first_nonblank();
+        let old = buf_slice(&self.buf, &s, &t);
+        let ind = self.make_indent(width);
+        if old != ind {
+            self.delete(&mut s, &mut t);
+            self.insert_text(&mut s, &ind);
+        }
     }
 }
 
@@ -551,6 +549,69 @@ impl VimEngine {
     /// A new engine on buf, asking host (None: nothing is asked)
     pub fn new(buf: &gtk4::TextBuffer, host: Option<Rc<dyn VimHost>>) -> Rc<VimEngine> {
         VimEngine::with_shared(buf, host, VimShared::new())
+    }
+
+    /// Follow the changes of the buffer
+    fn connect_buffer(self: &Rc<Self>) {
+        let buf = &self.buf;
+        let w = Rc::downgrade(self);
+        let ids = vec![
+            buf.connect_insert_text(clone!(
+                #[strong]
+                w,
+                move |_, loc, text| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_insert_text(&It(*loc), text.as_bytes());
+                    }
+                }
+            )),
+            buf.connect_delete_range(clone!(
+                #[strong]
+                w,
+                move |_, s, t| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_delete_range(&It(*s), &It(*t));
+                    }
+                }
+            )),
+            buf.connect_mark_set(clone!(
+                #[strong]
+                w,
+                move |b, _, mark| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_mark_set(b, mark);
+                    }
+                }
+            )),
+            buf.connect_modified_changed(clone!(
+                #[strong]
+                w,
+                move |b| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_modified_changed(b);
+                    }
+                }
+            )),
+            buf.connect_begin_user_action(clone!(
+                #[strong]
+                w,
+                move |_| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_begin_user_action();
+                    }
+                }
+            )),
+            buf.connect_end_user_action(clone!(
+                #[strong]
+                w,
+                move |_| {
+                    if let Some(e) = w.upgrade() {
+                        e.on_end_user_action();
+                    }
+                }
+            )),
+        ];
+        *self.handlers.borrow_mut() = ids;
     }
 
     /// The same, with the registers... of other engines
@@ -642,68 +703,11 @@ impl VimEngine {
             beeped: Cell::new(false),
             updating_visual: Cell::new(false),
         });
-        let w = Rc::downgrade(&e);
-        let ids = vec![
-            buf.connect_insert_text(clone!(
-                #[strong]
-                w,
-                move |_, loc, text| {
-                    if let Some(e) = w.upgrade() {
-                        on_insert_text(&e, &It(*loc), text.as_bytes());
-                    }
-                }
-            )),
-            buf.connect_delete_range(clone!(
-                #[strong]
-                w,
-                move |_, s, t| {
-                    if let Some(e) = w.upgrade() {
-                        on_delete_range(&e, &It(*s), &It(*t));
-                    }
-                }
-            )),
-            buf.connect_mark_set(clone!(
-                #[strong]
-                w,
-                move |b, _, mark| {
-                    if let Some(e) = w.upgrade() {
-                        on_mark_set(&e, b, mark);
-                    }
-                }
-            )),
-            buf.connect_modified_changed(clone!(
-                #[strong]
-                w,
-                move |b| {
-                    if let Some(e) = w.upgrade() {
-                        on_modified_changed(&e, b);
-                    }
-                }
-            )),
-            buf.connect_begin_user_action(clone!(
-                #[strong]
-                w,
-                move |_| {
-                    if let Some(e) = w.upgrade() {
-                        on_begin_user_action(&e);
-                    }
-                }
-            )),
-            buf.connect_end_user_action(clone!(
-                #[strong]
-                w,
-                move |_| {
-                    if let Some(e) = w.upgrade() {
-                        on_end_user_action(&e);
-                    }
-                }
-            )),
-        ];
-        *e.handlers.borrow_mut() = ids;
-        e.saved_pos.set(if modified(&e) { -1 } else { 0 });
-        let mut it = cursor(&e);
-        clamp_normal(&mut it);
-        place_cursor(&e, &it);
+        e.connect_buffer();
+        e.saved_pos.set(if e.modified() { -1 } else { 0 });
+        let mut it = e.cursor();
+        it.clamp_normal();
+        e.place_cursor(&it);
         e
     }
 
@@ -715,23 +719,23 @@ impl VimEngine {
     /// Stop following the buffer and remove the engine's marks and tags
     fn close(&self) {
         let e = self;
-        end_change(e);
+        e.end_change();
         for id in e.handlers.take() {
             e.buf.disconnect(id);
         }
-        remove_tag_everywhere(e, &e.tag_visual);
-        remove_tag_everywhere(e, &e.tag_search);
-        remove_tag_everywhere(e, &e.tag_incsearch);
-        close_file_marks(e);
+        e.remove_tag_everywhere(&e.tag_visual);
+        e.remove_tag_everywhere(&e.tag_search);
+        e.remove_tag_everywhere(&e.tag_incsearch);
+        e.close_file_marks();
         let marks: Vec<gtk4::TextMark> = e.marks.take().into_iter().flatten().collect();
         for m in marks.iter().chain(e.jumps.take().iter()).chain(e.changes.take().iter()) {
-            delete_mark(e, m);
+            e.delete_mark(m);
         }
         if let Some(m) = e.vis_anchor.take() {
-            delete_mark(e, &m);
+            e.delete_mark(&m);
         }
         if let Some(m) = e.ins_start.take() {
-            delete_mark(e, &m);
+            e.delete_mark(&m);
         }
     }
 }
@@ -742,384 +746,397 @@ impl Drop for VimEngine {
     }
 }
 
-/// The mode (Operator-pending while an operator waits for its motion)
-pub fn mode(e: &VimEngine) -> VimMode {
-    if e.mode.get() == VimMode::Normal
-        && !e.pending.borrow().is_empty()
-        && e.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32))
-    {
-        return VimMode::OperatorPending;
+impl VimEngine {
+    /// The mode (Operator-pending while an operator waits for its motion)
+    pub fn mode(&self) -> VimMode {
+        if self.mode.get() == VimMode::Normal
+            && !self.pending.borrow().is_empty()
+            && self.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32))
+        {
+            return VimMode::OperatorPending;
+        }
+        self.mode.get()
     }
-    e.mode.get()
-}
 
-/// The mode as the status line shows it
-pub fn mode_label(e: &VimEngine) -> &'static str {
-    match e.mode.get() {
-        VimMode::Insert => {
-            if e.ins_ctrl_o.get() {
-                "-- (insert) --"
-            } else {
-                "-- INSERT --"
+    /// The mode as the status line shows it
+    pub fn mode_label(&self) -> &'static str {
+        match self.mode.get() {
+            VimMode::Insert => {
+                if self.ins_ctrl_o.get() {
+                    "-- (insert) --"
+                } else {
+                    "-- INSERT --"
+                }
+            }
+            VimMode::Replace => "-- REPLACE --",
+            VimMode::Visual => "-- VISUAL --",
+            VimMode::VisualLine => "-- VISUAL LINE --",
+            VimMode::VisualBlock => "-- VISUAL BLOCK --",
+            VimMode::Cmdline => "COMMAND",
+            _ => {
+                if self.ins_ctrl_o.get() {
+                    "-- (insert) --"
+                } else {
+                    "NORMAL"
+                }
             }
         }
-        VimMode::Replace => "-- REPLACE --",
-        VimMode::Visual => "-- VISUAL --",
-        VimMode::VisualLine => "-- VISUAL LINE --",
-        VimMode::VisualBlock => "-- VISUAL BLOCK --",
-        VimMode::Cmdline => "COMMAND",
-        _ => {
-            if e.ins_ctrl_o.get() {
-                "-- (insert) --"
-            } else {
-                "NORMAL"
-            }
-        }
     }
-}
 
-/// The keys of the command being typed, as shown (Vim's showcmd)
-pub fn pending_keys(e: &VimEngine) -> Vec<u8> {
-    let mut raw = Vec::new();
-    for &k in e.pending.borrow().iter().chain(e.held.borrow().iter()) {
-        push_char(&mut raw, k);
+    /// The keys of the command being typed, as shown (Vim's showcmd)
+    pub fn pending_keys(&self) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for &k in self.pending.borrow().iter().chain(self.held.borrow().iter()) {
+            push_char(&mut raw, k);
+        }
+        to_display(&raw)
     }
-    to_display(&raw)
 }
 
 // ---------------------------------------------------------------------------
 // Feeding keys
 // ---------------------------------------------------------------------------
 
-pub fn set_mode(e: &VimEngine, mode: VimMode) {
-    if e.mode.get() == mode {
-        return;
-    }
-    e.mode.set(mode);
-    state_changed(e);
-}
-
-/// A selection made with the mouse starts Visual mode
-fn sync_mouse_selection(e: &VimEngine) {
-    let ins = cursor(e);
-    if ins.off() != e.last_cursor_off.get() {
-        // Moved by a click or by the application: j / k start from here
-        e.curswant.set(vcol(&ins, e.opt.get().tabstop));
-        e.want_eol.set(false);
-    }
-    let bound = at_mark(&e.buf, &e.buf.selection_bound());
-    if ins.same(&bound) {
-        if e.mode.get() == VimMode::Normal {
-            clamp_cursor(e);
+impl VimEngine {
+    pub fn set_mode(&self, mode: VimMode) {
+        if self.mode.get() == mode {
+            return;
         }
-        return;
+        self.mode.set(mode);
+        self.state_changed();
     }
-    if e.mode.get() != VimMode::Normal && !is_visual(e.mode.get()) {
-        return;
-    }
-    let mut cur = ins;
-    if ins > bound {
-        cur.back();
-    }
-    e.updating_visual.set(true);
-    place_cursor(e, &bound);
-    e.updating_visual.set(false);
-    if !is_visual(e.mode.get()) {
-        enter_visual(e, VimMode::Visual);
-    } else {
-        set_field_mark(e, &e.vis_anchor, &bound);
-    }
-    place_cursor(e, &cur);
-    update_visual(e);
-}
 
-/// Common end of a key: undo step, cursor, highlight. resume_insert: a
-/// Normal command ran, so a pending Ctrl-O goes back to Insert mode.
-fn finish_key(e: &VimEngine, resume_insert: bool) {
-    if !is_insert(e.mode.get()) && e.mode.get() != VimMode::Cmdline && !confirm_pending(e) {
-        end_change(e);
-    }
-    if e.mode.get() == VimMode::Normal && !e.ins_ctrl_o.get() {
-        clamp_cursor(e);
-    }
-    if resume_insert && e.ins_ctrl_o.get() && e.mode.get() == VimMode::Normal {
-        e.ins_ctrl_o.set(false);
-        if e.want_eol.get() {
-            // <C-o>$ goes after the last character
-            let mut it = cursor(e);
-            line_end(&mut it);
-            place_cursor(e, &it);
+    /// A selection made with the mouse starts Visual mode
+    fn sync_mouse_selection(&self) {
+        let ins = self.cursor();
+        if ins.off() != self.last_cursor_off.get() {
+            // Moved by a click or by the application: j / k start from here
+            self.curswant.set(ins.vcol(self.opt.get().tabstop));
+            self.want_eol.set(false);
         }
-        start_insert(e, b'i' as u32, 1, VimMode::Insert);
-        *e.dot_pending.borrow_mut() = Some(b"i".to_vec());
+        let bound = at_mark(&self.buf, &self.buf.selection_bound());
+        if ins.same(&bound) {
+            if self.mode.get() == VimMode::Normal {
+                self.clamp_cursor();
+            }
+            return;
+        }
+        if self.mode.get() != VimMode::Normal && !self.mode.get().is_visual() {
+            return;
+        }
+        let mut cur = ins;
+        if ins > bound {
+            cur.back();
+        }
+        self.updating_visual.set(true);
+        self.place_cursor(&bound);
+        self.updating_visual.set(false);
+        if !self.mode.get().is_visual() {
+            self.enter_visual(VimMode::Visual);
+        } else {
+            self.set_field_mark(&self.vis_anchor, &bound);
+        }
+        self.place_cursor(&cur);
+        self.update_visual();
     }
-    refresh_highlight(e);
-    e.last_cursor_off.set(cursor(e).off());
-    state_changed(e);
-}
 
-/// The matches highlighted follow the changes, once the macro is done
-pub fn refresh_highlight(e: &VimEngine) {
-    if e.replaying.get() > 0 || is_insert(e.mode.get()) {
-        return;
+    /// Common end of a key: undo step, cursor, highlight. resume_insert: a
+    /// Normal command ran, so a pending Ctrl-O goes back to Insert mode.
+    fn finish_key(&self, resume_insert: bool) {
+        if !self.mode.get().is_insert() && self.mode.get() != VimMode::Cmdline && !self.confirm_pending() {
+            self.end_change();
+        }
+        if self.mode.get() == VimMode::Normal && !self.ins_ctrl_o.get() {
+            self.clamp_cursor();
+        }
+        if resume_insert && self.ins_ctrl_o.get() && self.mode.get() == VimMode::Normal {
+            self.ins_ctrl_o.set(false);
+            if self.want_eol.get() {
+                // <C-o>$ goes after the last character
+                let mut it = self.cursor();
+                it.line_end();
+                self.place_cursor(&it);
+            }
+            self.start_insert(b'i' as u32, 1, VimMode::Insert);
+            *self.dot_pending.borrow_mut() = Some(b"i".to_vec());
+        }
+        self.refresh_highlight();
+        self.last_cursor_off.set(self.cursor().off());
+        self.state_changed();
     }
-    if e.highlight_all.get() {
-        highlight_search(e);
-    } else if e.buffer_dirty.get() && e.hl_active.get() {
-        highlight_changes(e);
+
+    /// The matches highlighted follow the changes, once the macro is done
+    pub fn refresh_highlight(&self) {
+        if self.replaying.get() > 0 || self.mode.get().is_insert() {
+            return;
+        }
+        if self.highlight_all.get() {
+            self.highlight_search();
+        } else if self.buffer_dirty.get() && self.hl_active.get() {
+            self.highlight_changes();
+        }
+    }
+
+    pub fn after_command(&self) {
+        self.finish_key(true);
+    }
+
+    /// Ask the host for the definition of the word under the cursor; the jump
+    /// list remembers where it started. false when the host does not look up.
+    pub fn host_goto_definition(&self, declaration: bool) -> bool {
+        let Some((ws, we)) = self.word_under_cursor() else { return false };
+        let word = ws.slice(&we);
+        // The lookup is asynchronous: the cursor has not moved yet
+        let handled = self.host().goto_definition(until_nul(&word), declaration);
+        if handled {
+            self.push_jump();
+        }
+        handled
     }
 }
 
-pub fn after_command(e: &VimEngine) {
-    finish_key(e, true);
-}
-
-/// Ask the host for the definition of the word under the cursor; the jump
-/// list remembers where it started. false when the host does not look up.
-pub fn host_goto_definition(e: &VimEngine, declaration: bool) -> bool {
-    let Some((ws, we)) = word_under_cursor(e) else { return false };
-    let word = ws.slice(&we);
-    // The lookup is asynchronous: the cursor has not moved yet
-    let handled = host(e).goto_definition(until_nul(&word), declaration);
-    if handled {
-        push_jump(e);
+impl VimCmd {
+    /// Operators . does not repeat: y, and ! before its command is typed
+    fn keeps_dot(&self) -> bool {
+        self.op[0] == b'y' as u32 || self.op[0] == b'!' as u32
     }
-    handled
 }
 
-/// Operators . does not repeat: y, and ! before its command is typed
-fn keeps_dot(cmd: &VimCmd) -> bool {
-    cmd.op[0] == b'y' as u32 || cmd.op[0] == b'!' as u32
-}
-
-fn exec_command(e: &VimEngine, cmd: &VimCmd) {
-    begin_change(e);
-    if is_visual(e.mode.get()) {
-        exec_visual(e, cmd);
-    } else {
-        match cmd.kind {
-            CmdKind::Motion => 'motion: {
-                if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
-                    open_cmdline_for(e, cmd.key[0], cmd.count, None);
-                    break 'motion;
-                }
-                // gd / gD in a code file: the host's definition lookup
-                if cmd.key[0] == b'g' as u32
-                    && (cmd.key[1] == b'd' as u32 || cmd.key[1] == b'D' as u32)
-                    && host_goto_definition(e, cmd.key[1] == b'D' as u32)
-                {
-                    break 'motion;
-                }
-                // 'A in another file: the host shows it
-                if cmd.key[0] == b'\'' as u32 || cmd.key[0] == b'`' as u32 {
-                    let here = get_mark(e, cmd.arg).is_some();
-                    if let Some(m) = file_mark_elsewhere(&e.shared, e.id, cmd.arg).filter(|_| !here) {
-                        push_jump(e);
-                        let index = if cmd.key[0] == b'`' as u32 { m.index } else { 0 };
-                        if !host(e).jump_file(&m.path, m.line, index) {
-                            message(e, true, b"E20: Mark not set");
-                        }
+impl VimEngine {
+    fn exec_command(&self, cmd: &VimCmd) {
+        self.begin_change();
+        if self.mode.get().is_visual() {
+            self.exec_visual(cmd);
+        } else {
+            match cmd.kind {
+                CmdKind::Motion => 'motion: {
+                    if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
+                        self.open_cmdline_for(cmd.key[0], cmd.count, None);
                         break 'motion;
                     }
-                }
-                let cur = cursor(e);
-                match do_motion(e, cmd, false, &cur) {
-                    Some(m) => move_cursor(e, &m),
-                    None => beep(e),
-                }
-            }
-            CmdKind::Operator => {
-                if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
-                    open_cmdline_for(e, cmd.key[0], cmd.count, Some(cmd));
-                } else {
-                    exec_operator(e, cmd);
-                    if !keeps_dot(cmd) && !e.beeped.get() {
-                        start_recording_dot(e, cmd, None);
+                    // gd / gD in a code file: the host's definition lookup
+                    if cmd.key[0] == b'g' as u32
+                        && (cmd.key[1] == b'd' as u32 || cmd.key[1] == b'D' as u32)
+                        && self.host_goto_definition(cmd.key[1] == b'D' as u32)
+                    {
+                        break 'motion;
+                    }
+                    // 'A in another file: the host shows it
+                    if cmd.key[0] == b'\'' as u32 || cmd.key[0] == b'`' as u32 {
+                        let here = self.get_mark(cmd.arg).is_some();
+                        if let Some(m) = self.shared.file_mark_elsewhere(self.id, cmd.arg).filter(|_| !here) {
+                            self.push_jump();
+                            let index = if cmd.key[0] == b'`' as u32 { m.index } else { 0 };
+                            if !self.host().jump_file(&m.path, m.line, index) {
+                                self.message(true, b"E20: Mark not set");
+                            }
+                            break 'motion;
+                        }
+                    }
+                    let cur = self.cursor();
+                    match self.do_motion(cmd, false, &cur) {
+                        Some(m) => self.move_cursor(&m),
+                        None => self.beep(),
                     }
                 }
+                CmdKind::Operator => {
+                    if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
+                        self.open_cmdline_for(cmd.key[0], cmd.count, Some(cmd));
+                    } else {
+                        self.exec_operator(cmd);
+                        if !cmd.keeps_dot() && !self.beeped.get() {
+                            self.start_recording_dot(cmd, None);
+                        }
+                    }
+                }
+                CmdKind::OperatorLines => {
+                    if self.exec_operator_lines(cmd) && !cmd.keeps_dot() {
+                        self.start_recording_dot(cmd, None);
+                    }
+                }
+                CmdKind::Simple => self.exec_simple(cmd),
+                _ => {}
             }
-            CmdKind::OperatorLines => {
-                if exec_operator_lines(e, cmd) && !keeps_dot(cmd) {
-                    start_recording_dot(e, cmd, None);
+        }
+        self.after_command();
+    }
+
+    /// After a / or ? typed for an operator: apply it up to the match
+    pub fn run_motion_after_search(&self, target: &It) {
+        let cur = self.cursor();
+        if !self.cl_has_op.get() {
+            let m = Motion { pos: *target, jump: true, ..Motion::new(target) };
+            self.move_cursor(&m);
+            return;
+        }
+        self.cl_has_op.set(false);
+        let cmd = self.cl_op.get();
+        let offset = self.shared.last_offset.get();
+        let m = Motion {
+            pos: *target,
+            numbered: true,
+            linewise: offset.line,
+            inclusive: offset.end,
+            ..Motion::new(target)
+        };
+        self.push_jump();
+        self.begin_change();
+        let mut r = self.motion_range(&cmd, &m, &cur);
+        self.apply_operator(&cmd, &mut r, true);
+        if cmd.op[0] != b'y' as u32 {
+            let pat = self.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+            let mut extra = join_search(&pat, offset, cmd.key[0] as u8);
+            push_char(&mut extra, KEY_CR);
+            self.start_recording_dot(&cmd, Some(&extra));
+        }
+        self.after_command();
+    }
+
+    /// A :s with the c flag waits for an answer
+    pub fn confirm_pending(&self) -> bool {
+        self.confirm.borrow().is_some()
+    }
+
+    fn feed_key(&self, key: u32) -> bool {
+        if self.confirm_pending() {
+            if !self.confirm_stale.get() {
+                return self.confirm_key(key);
+            }
+            self.confirm_end(); // its matches moved: the key is a plain one
+        }
+        if self.mode.get() == VimMode::Cmdline {
+            if !self.cl_internal.get() {
+                return true;
+            }
+            match key {
+                KEY_CR | KEY_NL => {
+                    let text = self.cl_text.borrow().clone();
+                    self.cmdline_submit(&text);
+                }
+                KEY_ESC => self.cmdline_cancel(),
+                _ if key == ctrl(b'c') => self.cmdline_cancel(),
+                KEY_BS => {
+                    if self.cl_text.borrow().is_empty() {
+                        self.cmdline_cancel();
+                    } else {
+                        let last = find_prev_char(&self.cl_text.borrow(), self.cl_text.borrow().len()).unwrap_or(0);
+                        self.cl_text.borrow_mut().truncate(last);
+                    }
+                }
+                _ => {
+                    self.cmdline_key(key);
                 }
             }
-            CmdKind::Simple => exec_simple(e, cmd),
-            _ => {}
-        }
-    }
-    after_command(e);
-}
-
-/// After a / or ? typed for an operator: apply it up to the match
-pub fn run_motion_after_search(e: &VimEngine, target: &It) {
-    let cur = cursor(e);
-    if !e.cl_has_op.get() {
-        let m = Motion { pos: *target, jump: true, ..Motion::new(target) };
-        move_cursor(e, &m);
-        return;
-    }
-    e.cl_has_op.set(false);
-    let cmd = e.cl_op.get();
-    let offset = e.shared.last_offset.get();
-    let m =
-        Motion { pos: *target, numbered: true, linewise: offset.line, inclusive: offset.end, ..Motion::new(target) };
-    push_jump(e);
-    begin_change(e);
-    let mut r = motion_range(e, &cmd, &m, &cur);
-    apply_operator(e, &cmd, &mut r, true);
-    if cmd.op[0] != b'y' as u32 {
-        let pat = e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
-        let mut extra = join_search(&pat, offset, cmd.key[0] as u8);
-        push_char(&mut extra, KEY_CR);
-        start_recording_dot(e, &cmd, Some(&extra));
-    }
-    after_command(e);
-}
-
-/// A :s with the c flag waits for an answer
-pub fn confirm_pending(e: &VimEngine) -> bool {
-    e.confirm.borrow().is_some()
-}
-
-fn feed_key(e: &VimEngine, key: u32) -> bool {
-    if confirm_pending(e) {
-        if !e.confirm_stale.get() {
-            return confirm_key(e, key);
-        }
-        confirm_end(e); // its matches moved: the key is a plain one
-    }
-    if e.mode.get() == VimMode::Cmdline {
-        if !e.cl_internal.get() {
             return true;
         }
-        match key {
-            KEY_CR | KEY_NL => {
-                let text = e.cl_text.borrow().clone();
-                cmdline_submit(e, &text);
+        if self.mode.get().is_insert() {
+            let handled = self.insert_key(key);
+            if !self.mode.get().is_insert() {
+                self.finish_key(false);
             }
-            KEY_ESC => cmdline_cancel(e),
-            _ if key == ctrl(b'c') => cmdline_cancel(e),
-            KEY_BS => {
-                if e.cl_text.borrow().is_empty() {
-                    cmdline_cancel(e);
-                } else {
-                    let last = find_prev_char(&e.cl_text.borrow(), e.cl_text.borrow().len()).unwrap_or(0);
-                    e.cl_text.borrow_mut().truncate(last);
-                }
-            }
-            _ => {
-                cmdline_key(e, key);
+            return handled;
+        }
+        self.sync_mouse_selection();
+        if self.pending.borrow().is_empty() && (key == KEY_ESC || key == ctrl(b'c')) && !self.mode.get().is_visual() {
+            return true;
+        }
+        self.pending.borrow_mut().push(key);
+        let mut cmd = VimCmd::default();
+        let st = parse(&self.pending.borrow(), self.mode.get().is_visual(), self.shared.rec_reg.get() != 0, &mut cmd);
+        if st == ParseState::Incomplete {
+            self.state_changed();
+            return true;
+        }
+        let keys = self.pending.take();
+        let npending = keys.len();
+        if st == ParseState::Invalid {
+            self.state_changed();
+            // A lone key Vim does not use (Ctrl+S...) goes to the application
+            return !(npending == 1 && is_ctrl(key));
+        }
+        self.beeped.set(false);
+        if cmd.kind == CmdKind::Surround {
+            self.begin_change();
+            self.exec_surround(&cmd, &keys);
+            self.after_command();
+            return true;
+        }
+        self.exec_command(&cmd);
+        true
+    }
+
+    /// Feed one key (a gunichar or a VIM_KEY_*); false: the text view handles it
+    pub fn feed(&self, key: u32) -> bool {
+        let key = vim_key_normalize(key);
+        if key == 0 {
+            return false;
+        }
+        self.map_key(key) || self.feed_plain(key)
+    }
+
+    /// A key, not mapped
+    pub fn feed_plain(&self, key: u32) -> bool {
+        let handled = self.feed_key(key);
+        if self.shared.rec_reg.get() != 0 && self.replaying.get() == 0 {
+            if self.shared.rec_started.get() {
+                self.shared.rec_started.set(false);
+            } else if handled {
+                self.push_key(key);
             }
         }
-        return true;
+        handled
     }
-    if is_insert(e.mode.get()) {
-        let handled = insert_key(e, key);
-        if !is_insert(e.mode.get()) {
-            finish_key(e, false);
+
+    /// Record a key of the macro
+    pub fn push_key(&self, key: u32) {
+        push_char(&mut self.shared.rec.borrow_mut(), key);
+    }
+
+    pub fn feed_internal(&self, keys: &[u8]) {
+        self.nomap.set(self.nomap.get() + 1);
+        self.replaying.set(self.replaying.get() + 1);
+        for k in chars(keys) {
+            self.feed(k);
         }
-        return handled;
+        self.nomap.set(self.nomap.get() - 1);
+        self.replaying.set(self.replaying.get() - 1);
     }
-    sync_mouse_selection(e);
-    if e.pending.borrow().is_empty() && (key == KEY_ESC || key == ctrl(b'c')) && !is_visual(e.mode.get()) {
-        return true;
-    }
-    e.pending.borrow_mut().push(key);
-    let mut cmd = VimCmd::default();
-    let st = parse(&e.pending.borrow(), is_visual(e.mode.get()), e.shared.rec_reg.get() != 0, &mut cmd);
-    if st == ParseState::Incomplete {
-        state_changed(e);
-        return true;
-    }
-    let keys = e.pending.take();
-    let npending = keys.len();
-    if st == ParseState::Invalid {
-        state_changed(e);
-        // A lone key Vim does not use (Ctrl+S...) goes to the application
-        return !(npending == 1 && is_ctrl(key));
-    }
-    e.beeped.set(false);
-    if cmd.kind == CmdKind::Surround {
-        begin_change(e);
-        exec_surround(e, &cmd, &keys);
-        after_command(e);
-        return true;
-    }
-    exec_command(e, &cmd);
-    true
-}
 
-/// Feed one key (a gunichar or a VIM_KEY_*); false: the text view handles it
-pub fn feed(e: &VimEngine, key: u32) -> bool {
-    let key = vim_key_normalize(key);
-    if key == 0 {
-        return false;
-    }
-    map_key(e, key) || feed_plain(e, key)
-}
-
-/// A key, not mapped
-pub fn feed_plain(e: &VimEngine, key: u32) -> bool {
-    let handled = feed_key(e, key);
-    if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 {
-        if e.shared.rec_started.get() {
-            e.shared.rec_started.set(false);
-        } else if handled {
-            push_key(e, key);
+    /// Drop the keys of a command being typed; false: there were none
+    pub fn cancel_pending(&self) -> bool {
+        if self.confirm_pending() {
+            self.confirm_end();
+            return true;
         }
+        if self.drop_held() {
+            return true;
+        }
+        if self.pending.borrow().is_empty() {
+            return false;
+        }
+        self.pending.borrow_mut().clear();
+        self.state_changed();
+        true
     }
-    handled
-}
 
-/// Record a key of the macro
-pub fn push_key(e: &VimEngine, key: u32) {
-    push_char(&mut e.shared.rec.borrow_mut(), key);
-}
-
-pub fn feed_internal(e: &VimEngine, keys: &[u8]) {
-    e.nomap.set(e.nomap.get() + 1);
-    e.replaying.set(e.replaying.get() + 1);
-    for k in chars(keys) {
-        feed(e, k);
+    /// Back to Normal mode, nothing pending
+    pub fn reset(&self) {
+        self.confirm_end();
+        self.drop_held();
+        self.pending.borrow_mut().clear();
+        if self.mode.get() == VimMode::Cmdline {
+            self.cmdline_cancel();
+        }
+        if self.mode.get().is_insert() {
+            self.leave_insert(true);
+        }
+        if self.mode.get().is_visual() {
+            self.exit_visual();
+        }
+        self.ins_ctrl_o.set(false);
+        self.end_change();
+        self.set_mode(VimMode::Normal);
+        self.clamp_cursor();
+        self.state_changed();
     }
-    e.nomap.set(e.nomap.get() - 1);
-    e.replaying.set(e.replaying.get() - 1);
-}
-
-/// Drop the keys of a command being typed; false: there were none
-pub fn cancel_pending(e: &VimEngine) -> bool {
-    if confirm_pending(e) {
-        confirm_end(e);
-        return true;
-    }
-    if drop_held(e) {
-        return true;
-    }
-    if e.pending.borrow().is_empty() {
-        return false;
-    }
-    e.pending.borrow_mut().clear();
-    state_changed(e);
-    true
-}
-
-/// Back to Normal mode, nothing pending
-pub fn reset(e: &VimEngine) {
-    confirm_end(e);
-    drop_held(e);
-    e.pending.borrow_mut().clear();
-    if e.mode.get() == VimMode::Cmdline {
-        cmdline_cancel(e);
-    }
-    if is_insert(e.mode.get()) {
-        leave_insert(e, true);
-    }
-    if is_visual(e.mode.get()) {
-        exit_visual(e);
-    }
-    e.ins_ctrl_o.set(false);
-    end_change(e);
-    set_mode(e, VimMode::Normal);
-    clamp_cursor(e);
-    state_changed(e);
 }

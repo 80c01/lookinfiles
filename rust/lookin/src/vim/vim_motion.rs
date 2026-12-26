@@ -29,8 +29,10 @@ pub(super) fn on_newline(it: &It) -> bool {
     it.ends_line() && !it.is_end()
 }
 
-fn on_empty_line(it: &It) -> bool {
-    it.starts_line() && it.ends_line()
+impl It {
+    fn on_empty_line(&self) -> bool {
+        self.starts_line() && self.ends_line()
+    }
 }
 
 /// Two columns wide (CJK...)
@@ -49,69 +51,71 @@ fn char_width(c: u32, vcol: i32, tabstop: i32) -> i32 {
     }
 }
 
-/// Virtual (screen) column of iter, tabs expanded with tabstop
-pub fn vcol(iter: &It, mut tabstop: i32) -> i32 {
-    if tabstop <= 0 {
-        tabstop = 8;
-    }
-    let mut p = *iter;
-    p.set_line_off(0);
-    let mut v = 0;
-    while p < *iter {
-        v += char_width(p.ch(), v, tabstop);
-        p.fwd();
-    }
-    v
-}
-
-/// Virtual column just after the character at iter
-pub fn vcol_end(iter: &It, mut tabstop: i32) -> i32 {
-    if tabstop <= 0 {
-        tabstop = 8;
-    }
-    let v = vcol(iter, tabstop);
-    if iter.ends_line() {
-        return v + 1;
-    }
-    v + char_width(iter.ch(), v, tabstop)
-}
-
-/// Move iter on its line to the character covering vcol (or the line end)
-pub fn set_vcol(iter: &mut It, vc: i32, mut tabstop: i32) {
-    if tabstop <= 0 {
-        tabstop = 8;
-    }
-    iter.set_line_off(0);
-    let mut v = 0;
-    while !iter.ends_line() {
-        let w = char_width(iter.ch(), v, tabstop);
-        if v + w > vc {
-            break;
+impl It {
+    /// Virtual (screen) column of iter, tabs expanded with tabstop
+    pub fn vcol(&self, mut tabstop: i32) -> i32 {
+        if tabstop <= 0 {
+            tabstop = 8;
         }
-        v += w;
-        iter.fwd();
+        let mut p = *self;
+        p.set_line_off(0);
+        let mut v = 0;
+        while p < *self {
+            v += char_width(p.ch(), v, tabstop);
+            p.fwd();
+        }
+        v
     }
-}
 
-/// To the newline of the line (buffer end on the last line)
-pub fn line_end(iter: &mut It) {
-    if !iter.ends_line() {
-        iter.fwd_to_line_end();
+    /// Virtual column just after the character at iter
+    pub fn vcol_end(&self, mut tabstop: i32) -> i32 {
+        if tabstop <= 0 {
+            tabstop = 8;
+        }
+        let v = self.vcol(tabstop);
+        if self.ends_line() {
+            return v + 1;
+        }
+        v + char_width(self.ch(), v, tabstop)
     }
-}
 
-/// To the first non-blank character of the line (its end when blank)
-pub fn first_nonblank(iter: &mut It) {
-    iter.set_line_off(0);
-    while !iter.ends_line() && is_blank(iter.ch()) {
-        iter.fwd();
+    /// Move iter on its line to the character covering vcol (or the line end)
+    pub fn set_vcol(&mut self, vc: i32, mut tabstop: i32) {
+        if tabstop <= 0 {
+            tabstop = 8;
+        }
+        self.set_line_off(0);
+        let mut v = 0;
+        while !self.ends_line() {
+            let w = char_width(self.ch(), v, tabstop);
+            if v + w > vc {
+                break;
+            }
+            v += w;
+            self.fwd();
+        }
     }
-}
 
-/// Normal-mode position: back from the line end onto the last character
-pub fn clamp_normal(iter: &mut It) {
-    if iter.ends_line() && !iter.starts_line() {
-        iter.back();
+    /// To the newline of the line (buffer end on the last line)
+    pub fn line_end(&mut self) {
+        if !self.ends_line() {
+            self.fwd_to_line_end();
+        }
+    }
+
+    /// To the first non-blank character of the line (its end when blank)
+    pub fn first_nonblank(&mut self) {
+        self.set_line_off(0);
+        while !self.ends_line() && is_blank(self.ch()) {
+            self.fwd();
+        }
+    }
+
+    /// Normal-mode position: back from the line end onto the last character
+    pub fn clamp_normal(&mut self) {
+        if self.ends_line() && !self.starts_line() {
+            self.back();
+        }
     }
 }
 
@@ -122,15 +126,15 @@ pub fn line_is_empty(buf: &gtk4::TextBuffer, line: i32) -> bool {
 /// Only spaces / tabs
 pub fn line_is_blank(buf: &gtk4::TextBuffer, line: i32) -> bool {
     let mut it = at_line(buf, line);
-    first_nonblank(&mut it);
+    it.first_nonblank();
     it.ends_line()
 }
 
 /// Width of the leading whitespace of a line, in columns
 pub fn line_indent(buf: &gtk4::TextBuffer, line: i32, tabstop: i32) -> i32 {
     let mut it = at_line(buf, line);
-    first_nonblank(&mut it);
-    vcol(&it, tabstop)
+    it.first_nonblank();
+    it.vcol(tabstop)
 }
 
 // ---------------------------------------------------------------------------
@@ -144,233 +148,237 @@ pub(super) fn cls_at(it: &It, big: bool) -> i32 {
     char_class(it.ch(), big)
 }
 
-/// w W (for_operator: dw / cw stop at the end of the line)
-pub fn word_forward(iter: &mut It, mut count: i32, big: bool, for_operator: bool) -> bool {
-    let mut moved = false;
-    if count < 1 {
-        count = 1;
-    }
-    for i in 0..count {
-        let before = *iter;
-        if iter.is_end() {
-            break;
+impl It {
+    /// w W (for_operator: dw / cw stop at the end of the line)
+    pub fn word_forward(&mut self, mut count: i32, big: bool, for_operator: bool) -> bool {
+        let mut moved = false;
+        if count < 1 {
+            count = 1;
         }
-        let start_line = iter.line();
-        let sc = cls_at(iter, big);
-        if sc != 0 {
-            while !iter.ends_line() && cls_at(iter, big) == sc {
-                iter.fwd();
-            }
-        }
-        let last = i == count - 1;
-        while !iter.is_end() {
-            if iter.ends_line() {
-                if for_operator && last && iter.line() == start_line && !iter.same(&before) {
-                    break; // dw on the last word of a line keeps the newline
-                }
-                iter.fwd();
-                if on_empty_line(iter) {
-                    break;
-                }
-                continue;
-            }
-            if is_blank(iter.ch()) {
-                iter.fwd();
-                continue;
-            }
-            break;
-        }
-        if iter.same(&before) {
-            break;
-        }
-        moved = true;
-    }
-    moved
-}
-
-/// e E
-pub fn word_end(iter: &mut It, mut count: i32, big: bool) -> bool {
-    let mut moved = false;
-    if count < 1 {
-        count = 1;
-    }
-    for _ in 0..count {
-        let mut p = *iter;
-        p.fwd();
-        while !p.is_end() && (p.ends_line() || is_blank(p.ch())) {
-            p.fwd();
-        }
-        if p.is_end() {
-            break;
-        }
-        let sc = cls_at(&p, big);
-        loop {
-            let mut next = p;
-            next.fwd();
-            if next.ends_line() || cls_at(&next, big) != sc {
+        for i in 0..count {
+            let before = *self;
+            if self.is_end() {
                 break;
             }
-            p = next;
+            let start_line = self.line();
+            let sc = cls_at(self, big);
+            if sc != 0 {
+                while !self.ends_line() && cls_at(self, big) == sc {
+                    self.fwd();
+                }
+            }
+            let last = i == count - 1;
+            while !self.is_end() {
+                if self.ends_line() {
+                    if for_operator && last && self.line() == start_line && !self.same(&before) {
+                        break; // dw on the last word of a line keeps the newline
+                    }
+                    self.fwd();
+                    if self.on_empty_line() {
+                        break;
+                    }
+                    continue;
+                }
+                if is_blank(self.ch()) {
+                    self.fwd();
+                    continue;
+                }
+                break;
+            }
+            if self.same(&before) {
+                break;
+            }
+            moved = true;
         }
-        *iter = p;
-        moved = true;
+        moved
     }
-    moved
-}
 
-/// b B
-pub fn word_backward(iter: &mut It, mut count: i32, big: bool) -> bool {
-    let mut moved = false;
-    if count < 1 {
-        count = 1;
-    }
-    for _ in 0..count {
-        let mut p = *iter;
-        if !p.back() {
-            break;
+    /// e E
+    pub fn word_end(&mut self, mut count: i32, big: bool) -> bool {
+        let mut moved = false;
+        if count < 1 {
+            count = 1;
         }
-        let mut stop_empty = false;
-        loop {
-            if on_newline(&p) {
-                if p.starts_line() {
-                    stop_empty = true;
-                    break;
-                }
-                if !p.back() {
-                    break;
-                }
-                continue;
+        for _ in 0..count {
+            let mut p = *self;
+            p.fwd();
+            while !p.is_end() && (p.ends_line() || is_blank(p.ch())) {
+                p.fwd();
             }
-            if is_blank(p.ch()) {
-                if !p.back() {
-                    break;
-                }
-                continue;
+            if p.is_end() {
+                break;
             }
-            break;
-        }
-        if !stop_empty {
             let sc = cls_at(&p, big);
             loop {
-                let mut prev = p;
-                if !prev.back() {
+                let mut next = p;
+                next.fwd();
+                if next.ends_line() || cls_at(&next, big) != sc {
                     break;
                 }
-                if prev.ends_line() || cls_at(&prev, big) != sc {
-                    break;
-                }
-                p = prev;
+                p = next;
             }
+            *self = p;
+            moved = true;
         }
-        *iter = p;
-        moved = true;
+        moved
     }
-    moved
-}
 
-/// ge gE
-pub fn word_end_backward(iter: &mut It, mut count: i32, big: bool) -> bool {
-    let mut moved = false;
-    if count < 1 {
-        count = 1;
-    }
-    for _ in 0..count {
-        let mut p = *iter;
-        let sc = cls_at(&p, big);
-        let mut ok = true;
-        if sc != 0 {
+    /// b B
+    pub fn word_backward(&mut self, mut count: i32, big: bool) -> bool {
+        let mut moved = false;
+        if count < 1 {
+            count = 1;
+        }
+        for _ in 0..count {
+            let mut p = *self;
+            if !p.back() {
+                break;
+            }
+            let mut stop_empty = false;
             loop {
-                if !p.back() {
-                    ok = false;
-                    break;
+                if on_newline(&p) {
+                    if p.starts_line() {
+                        stop_empty = true;
+                        break;
+                    }
+                    if !p.back() {
+                        break;
+                    }
+                    continue;
                 }
-                if p.ends_line() || cls_at(&p, big) != sc {
-                    break;
+                if is_blank(p.ch()) {
+                    if !p.back() {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+            if !stop_empty {
+                let sc = cls_at(&p, big);
+                loop {
+                    let mut prev = p;
+                    if !prev.back() {
+                        break;
+                    }
+                    if prev.ends_line() || cls_at(&prev, big) != sc {
+                        break;
+                    }
+                    p = prev;
                 }
             }
-        } else if !p.back() {
-            ok = false;
+            *self = p;
+            moved = true;
         }
-        if !ok {
-            *iter = p; // the start of the text
-            break;
-        }
-        loop {
-            if on_newline(&p) {
-                if p.starts_line() {
-                    break;
-                }
-                if !p.back() {
-                    break;
-                }
-                continue;
-            }
-            if is_blank(p.ch()) {
-                if !p.back() {
-                    break;
-                }
-                continue;
-            }
-            break;
-        }
-        *iter = p;
-        moved = true;
+        moved
     }
-    moved
+
+    /// ge gE
+    pub fn word_end_backward(&mut self, mut count: i32, big: bool) -> bool {
+        let mut moved = false;
+        if count < 1 {
+            count = 1;
+        }
+        for _ in 0..count {
+            let mut p = *self;
+            let sc = cls_at(&p, big);
+            let mut ok = true;
+            if sc != 0 {
+                loop {
+                    if !p.back() {
+                        ok = false;
+                        break;
+                    }
+                    if p.ends_line() || cls_at(&p, big) != sc {
+                        break;
+                    }
+                }
+            } else if !p.back() {
+                ok = false;
+            }
+            if !ok {
+                *self = p; // the start of the text
+                break;
+            }
+            loop {
+                if on_newline(&p) {
+                    if p.starts_line() {
+                        break;
+                    }
+                    if !p.back() {
+                        break;
+                    }
+                    continue;
+                }
+                if is_blank(p.ch()) {
+                    if !p.back() {
+                        break;
+                    }
+                    continue;
+                }
+                break;
+            }
+            *self = p;
+            moved = true;
+        }
+        moved
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Characters, brackets, paragraphs, sentences
 // ---------------------------------------------------------------------------
 
-/// f F t T on the current line
-pub fn find_char(iter: &mut It, c: u32, mut count: i32, forward: bool, till: bool, skip_adjacent: bool) -> bool {
-    if count < 1 {
-        count = 1;
-    }
-    let mut p = *iter;
-    if till && skip_adjacent {
-        let mut q = p;
-        let ok = if forward {
-            q.fwd();
-            !q.ends_line()
-        } else {
-            !q.starts_line() && q.back()
-        };
-        if ok && q.ch() == c {
-            p = q;
+impl It {
+    /// f F t T on the current line
+    pub fn find_char(&mut self, c: u32, mut count: i32, forward: bool, till: bool, skip_adjacent: bool) -> bool {
+        if count < 1 {
+            count = 1;
         }
-    }
-    for _ in 0..count {
-        loop {
-            if forward {
-                if p.ends_line() {
-                    return false;
-                }
-                p.fwd();
-                if p.ends_line() {
-                    return false;
-                }
+        let mut p = *self;
+        if till && skip_adjacent {
+            let mut q = p;
+            let ok = if forward {
+                q.fwd();
+                !q.ends_line()
             } else {
-                if p.starts_line() {
-                    return false;
+                !q.starts_line() && q.back()
+            };
+            if ok && q.ch() == c {
+                p = q;
+            }
+        }
+        for _ in 0..count {
+            loop {
+                if forward {
+                    if p.ends_line() {
+                        return false;
+                    }
+                    p.fwd();
+                    if p.ends_line() {
+                        return false;
+                    }
+                } else {
+                    if p.starts_line() {
+                        return false;
+                    }
+                    p.back();
                 }
+                if p.ch() == c {
+                    break;
+                }
+            }
+        }
+        if till {
+            if forward {
                 p.back();
-            }
-            if p.ch() == c {
-                break;
+            } else {
+                p.fwd();
             }
         }
+        *self = p;
+        true
     }
-    if till {
-        if forward {
-            p.back();
-        } else {
-            p.fwd();
-        }
-    }
-    *iter = p;
-    true
 }
 
 /// The partner of a bracket and whether it opens
@@ -408,74 +416,76 @@ pub(super) fn find_partner(p: &mut It, c: u32, partner: u32, forward: bool) -> b
     }
 }
 
-/// % : jump to the matching bracket
-pub fn match_pair(iter: &mut It) -> bool {
-    let mut p = *iter;
-    let mut found = None;
-    while !p.ends_line() {
-        found = bracket_partner(p.ch());
-        if found.is_some() {
-            break;
-        }
-        p.fwd();
-    }
-    let Some((partner, is_open)) = found else { return false };
-    let c = p.ch();
-    if !find_partner(&mut p, c, partner, is_open) {
-        return false;
-    }
-    *iter = p;
-    true
-}
-
-/// [( [{ ]) ]} : the count-th unmatched open / close bracket
-pub fn unmatched(iter: &mut It, bracket: u32, mut count: i32) -> bool {
-    let Some((partner, is_open)) = bracket_partner(bracket) else { return false };
-    if count < 1 {
-        count = 1;
-    }
-    let mut p = *iter;
-    for i in 0..count {
-        // An open bracket is searched backward, a close one forward
-        if !find_partner(&mut p, partner, bracket, !is_open) {
-            if i > 0 {
-                *iter = p;
-                return true;
+impl It {
+    /// % : jump to the matching bracket
+    pub fn match_pair(&mut self) -> bool {
+        let mut p = *self;
+        let mut found = None;
+        while !p.ends_line() {
+            found = bracket_partner(p.ch());
+            if found.is_some() {
+                break;
             }
+            p.fwd();
+        }
+        let Some((partner, is_open)) = found else { return false };
+        let c = p.ch();
+        if !find_partner(&mut p, c, partner, is_open) {
             return false;
         }
+        *self = p;
+        true
     }
-    *iter = p;
-    true
-}
 
-/// { } : previous / next empty line, or the start / end of the text; false:
-/// fewer than count of them
-pub fn paragraph(iter: &mut It, count: i32, forward: bool) -> bool {
-    let buf = iter.0.buffer();
-    let empty = |line: i32| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
-    let last = buf.line_count() - 1;
-    let edge = if forward { last } else { 0 };
-    let step = if forward { 1 } else { -1 };
-    let mut line = iter.line();
-    let count = count.max(1);
-    for i in 0..count {
-        while line != edge && empty(line) {
-            line += step;
+    /// [( [{ ]) ]} : the count-th unmatched open / close bracket
+    pub fn unmatched(&mut self, bracket: u32, mut count: i32) -> bool {
+        let Some((partner, is_open)) = bracket_partner(bracket) else { return false };
+        if count < 1 {
+            count = 1;
         }
-        while line != edge && !empty(line) {
-            line += step;
-        }
-        if line == edge && !empty(line) {
-            if i < count - 1 {
+        let mut p = *self;
+        for i in 0..count {
+            // An open bracket is searched backward, a close one forward
+            if !find_partner(&mut p, partner, bracket, !is_open) {
+                if i > 0 {
+                    *self = p;
+                    return true;
+                }
                 return false;
             }
-            *iter = It(if forward { buf.end_iter() } else { buf.start_iter() });
-            return true;
         }
+        *self = p;
+        true
     }
-    *iter = It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()));
-    true
+
+    /// { } : previous / next empty line, or the start / end of the text; false:
+    /// fewer than count of them
+    pub fn paragraph(&mut self, count: i32, forward: bool) -> bool {
+        let buf = self.0.buffer();
+        let empty = |line: i32| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
+        let last = buf.line_count() - 1;
+        let edge = if forward { last } else { 0 };
+        let step = if forward { 1 } else { -1 };
+        let mut line = self.line();
+        let count = count.max(1);
+        for i in 0..count {
+            while line != edge && empty(line) {
+                line += step;
+            }
+            while line != edge && !empty(line) {
+                line += step;
+            }
+            if line == edge && !empty(line) {
+                if i < count - 1 {
+                    return false;
+                }
+                *self = It(if forward { buf.end_iter() } else { buf.start_iter() });
+                return true;
+            }
+        }
+        *self = It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()));
+        true
+    }
 }
 
 fn is_sentence_end_char(c: u32) -> bool {
@@ -491,7 +501,7 @@ pub(super) fn sentence_starts_at(p: &It) -> bool {
     if p.is_start() {
         return true;
     }
-    if on_empty_line(p) {
+    if p.on_empty_line() {
         return true;
     }
     let c = p.ch();
@@ -532,46 +542,48 @@ pub(super) fn sentence_starts_at(p: &It) -> bool {
     is_sentence_end_char(q.ch())
 }
 
-/// ( ) : previous / next sentence start
-pub fn sentence(iter: &mut It, mut count: i32, forward: bool) -> bool {
-    if count < 1 {
-        count = 1;
-    }
-    let mut p = *iter;
-    let mut moved = false;
-    for _ in 0..count {
-        let mut q = p;
-        let mut found = false;
-        if forward {
-            while q.fwd() {
-                if sentence_starts_at(&q) {
+impl It {
+    /// ( ) : previous / next sentence start
+    pub fn sentence(&mut self, mut count: i32, forward: bool) -> bool {
+        if count < 1 {
+            count = 1;
+        }
+        let mut p = *self;
+        let mut moved = false;
+        for _ in 0..count {
+            let mut q = p;
+            let mut found = false;
+            if forward {
+                while q.fwd() {
+                    if sentence_starts_at(&q) {
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    q.fwd_to_end();
+                    found = !q.same(&p);
+                }
+            } else {
+                while q.back() {
+                    if sentence_starts_at(&q) {
+                        found = true;
+                        break;
+                    }
+                }
+                if !found && !q.same(&p) {
                     found = true;
-                    break;
                 }
             }
             if !found {
-                q.fwd_to_end();
-                found = !q.same(&p);
+                break;
             }
-        } else {
-            while q.back() {
-                if sentence_starts_at(&q) {
-                    found = true;
-                    break;
-                }
-            }
-            if !found && !q.same(&p) {
-                found = true;
-            }
+            p = q;
+            moved = true;
         }
-        if !found {
-            break;
+        if moved {
+            *self = p;
         }
-        p = q;
-        moved = true;
+        moved
     }
-    if moved {
-        *iter = p;
-    }
-    moved
 }

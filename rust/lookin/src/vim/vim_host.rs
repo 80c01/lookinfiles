@@ -43,7 +43,7 @@ pub trait VimHost {
     /// The cursor of that command line goes back n characters
     fn cmdline_left(&self, _n: i32) {}
     /// Keys that may start a mapping wait (or no longer): call
-    /// vim_engine_map::map_timeout() after 'timeoutlen'
+    /// VimEngine::map_timeout() after 'timeoutlen'
     fn map_wait(&self, _on: bool) {}
     /// An Ex command the engine does not know: None when the host has no
     /// commands, else Some((handled, error message if want_err; empty: the
