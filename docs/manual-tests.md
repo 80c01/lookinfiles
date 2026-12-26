@@ -37,7 +37,8 @@ steps are in [remote-todo.md](remote-todo.md#to-test-on-windows).
 
 ## 3. A real OpenSSH server, `main`
 
-The unit tests use a server of their own.
+The unit tests use a server of their own. The owner used a real server from
+Linux on 2026-12-26: it works. The steps below were not noted one by one.
 
 - [ ] Connect, browse, open and save a file, copy a large file both ways.
 - [ ] Cancel a copy halfway: no partial file left under the final name.
