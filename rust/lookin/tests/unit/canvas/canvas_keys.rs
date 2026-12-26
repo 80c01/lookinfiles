@@ -6,7 +6,8 @@
 //! with another widget focused; while typing: Esc and Tab (not with Ctrl or
 //! Alt), the format keys (the format bar showing them), undo left to the
 //! text or the cell, Ctrl+V of blocks left to the text, of a picture alone
-//! taken; Esc in a cell. Keys emitted on the page's key controller.
+//! taken; Esc in a cell; new text boxes made bold, which keep their height.
+//! Keys emitted on the page's key controller.
 
 use crate::support::canvas_page_test::{page_test_close, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
@@ -26,7 +27,14 @@ use std::rc::Rc;
 pub const SUITE: Suite = Suite {
     name: "canvas_keys",
     display: true,
-    cases: &[("zoom_step", zoom_step), ("page", page_keys), ("block", block_keys), ("typing", typing), ("more", more)],
+    cases: &[
+        ("zoom_step", zoom_step),
+        ("page", page_keys),
+        ("block", block_keys),
+        ("typing", typing),
+        ("more", more),
+        ("restyled", restyled),
+    ],
     init: Some(init),
     ..Suite::BASE
 };
@@ -539,5 +547,33 @@ fn more() {
     assert_eq!(focus(&t), Some(cell));
     assert!(k!(&t, GDK_KEY_Escape, 0));
     assert_eq!(focus(&t), frame(&table));
+    page_test_close(t);
+}
+
+/// New text boxes typed in, all their text then made bold: they keep the
+/// height of their text
+fn restyled() {
+    if no_display() {
+        return;
+    }
+    let t = open_page();
+    let p = &*t.page;
+    grab(p.surface());
+    for n in 0..4 {
+        assert!(k!(&t, GDK_KEY_Return, CTRL));
+        page_test_run(60);
+        let view = focus(&t).and_downcast::<gtk4::TextView>().expect("a text box typed in");
+        for c in ["Hello", " ", "canvas"] {
+            view.emit_by_name::<()>("insert-at-cursor", &[&c]);
+            page_test_run(30);
+        }
+        view.emit_by_name::<()>("select-all", &[&true]);
+        page_test_run(100);
+        assert!(k!(&t, GDK_KEY_b, CTRL));
+        page_test_run(250);
+        assert!(view.height() > 10, "box {n}: height {}", view.height());
+        k!(&t, GDK_KEY_Escape, 0);
+        k!(&t, GDK_KEY_Delete, 0);
+    }
     page_test_close(t);
 }

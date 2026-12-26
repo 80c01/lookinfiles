@@ -29,7 +29,7 @@ pub use crate::canvas::canvas_page_private::{CANVAS_SELECTED_CLASS, MIN_IMAGE_SI
 
 /// The key of the item on its frame (see canvas_item_attach())
 const ITEM_DATA: &str = "canvas-item";
-const LABEL_FIT_FRAMES: i32 = 10;
+const FIT_FRAMES: i32 = 10;
 
 /// The item of its frame, or of the frame holding w; None when none
 pub fn canvas_item_find(w: &gtk::Widget) -> Option<CanvasItemRef> {
@@ -422,6 +422,29 @@ fn watch_buffer(it: &Weak<RefCell<CanvasItem>>, buf: &gtk::TextBuffer) {
     }
 }
 
+/// A text view laid out at height 0 (new, or all its text just restyled)
+/// never asks for its text height again: it is laid out again until it has
+/// that height (at most a few frames, the height may be cut to the shape's)
+fn fit_height(view: &gtk::TextView) {
+    let frames = Cell::new(0);
+    view.add_tick_callback(move |view, _| {
+        frames.set(frames.get() + 1);
+        if frames.get() > FIT_FRAMES {
+            return glib::ControlFlow::Break;
+        }
+        let width = view.width();
+        if width <= 0 {
+            return glib::ControlFlow::Continue;
+        }
+        let (_, nat, _, _) = view.measure(gtk::Orientation::Vertical, width);
+        if nat > 0 && nat == view.height() {
+            return glib::ControlFlow::Break;
+        }
+        view.queue_resize();
+        glib::ControlFlow::Continue
+    });
+}
+
 fn add_text(
     page: Weak<CanvasPage>,
     surface: &gtk::Fixed,
@@ -449,6 +472,16 @@ fn add_text(
     }
     let weak = Rc::downgrade(&it);
     watch_buffer(&weak, &buffer);
+    view.connect_map(fit_height);
+    for signal in ["apply-tag", "remove-tag"] {
+        let view = view.downgrade();
+        buffer.connect_local(signal, true, move |_| {
+            if let Some(view) = view.upgrade().filter(|v| v.is_mapped()) {
+                fit_height(&view);
+            }
+            None
+        });
+    }
 
     let click = gtk::GestureClick::new();
     click.connect_pressed(move |gesture, _, x, y| {
@@ -609,32 +642,6 @@ pub fn canvas_item_label(i: &CanvasItem) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// A text view first laid out at height 0 never asks for its text height
-/// again: once shown, it is laid out again until it has that height (at
-/// most a few frames, the height may be cut to the shape's)
-fn fit_label_on_map(view: &gtk::TextView) {
-    view.connect_map(|view| {
-        let frames = Rc::new(Cell::new(0));
-        view.add_tick_callback(move |view, _| {
-            frames.set(frames.get() + 1);
-            let width = view.width();
-            if width <= 0 {
-                return if frames.get() < LABEL_FIT_FRAMES {
-                    glib::ControlFlow::Continue
-                } else {
-                    glib::ControlFlow::Break
-                };
-            }
-            let (_, nat, _, _) = view.measure(gtk::Orientation::Vertical, width);
-            if nat == view.height() || frames.get() >= LABEL_FIT_FRAMES {
-                return glib::ControlFlow::Break;
-            }
-            view.queue_resize();
-            glib::ControlFlow::Continue
-        });
-    });
-}
-
 /// The label of a shape, centred over it (shown once it has text)
 fn add_label(it: &CanvasItemRef, text: &str) {
     let view = gtk::TextView::new();
@@ -651,7 +658,7 @@ fn add_label(it: &CanvasItemRef, text: &str) {
     view.set_visible(!text.is_empty());
     let weak = Rc::downgrade(it);
     view.buffer().connect_changed(move |_| trigger_notify(&weak));
-    fit_label_on_map(&view);
+    view.connect_map(fit_height);
     let focus = gtk::EventControllerFocus::new();
     // Typing done: an empty label goes away; the pointer moves the shape again
     focus.connect_leave(|ctrl| {
