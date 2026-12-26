@@ -57,16 +57,16 @@ fn find_object(out: &Out, kind: MdObjectKind) -> Option<&MdObject> {
 }
 
 fn offset(out: &Out) -> i32 {
-    md_out_offset(&out.0)
+    out.0.offset()
 }
 
 fn offsets() {
     let mut out = Out(md_out_new());
-    md_out_append(&mut out.0, "é".as_bytes());
+    out.0.append("é".as_bytes());
     assert_eq!(offset(&out), 1);
-    md_out_append_tagged(&mut out.0, "àb".as_bytes(), Some(b"md_bold"));
-    md_out_tag_from(&mut out.0, 3, Some(b"md_italic")); // empty: ignored
-    md_out_add_glyph(&mut out.0, Some(b"note"), Some(b"md_alert_note"));
+    out.0.append_tagged("àb".as_bytes(), Some(b"md_bold"));
+    out.0.tag_from(3, Some(b"md_italic")); // empty: ignored
+    out.0.add_glyph(Some(b"note"), Some(b"md_alert_note"));
     assert_eq!(offset(&out), 5);
     assert_eq!(out.text(), format!("éàb{OBJ} "));
     assert_eq!(out.spans().len(), 2);

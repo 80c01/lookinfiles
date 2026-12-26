@@ -77,15 +77,15 @@ struct Render {
 
 impl Render {
     fn offset(&self) -> i32 {
-        md_out_offset(&self.out.borrow())
+        self.out.borrow().offset()
     }
 
     fn append(&self, text: &[u8]) {
-        md_out_append(&mut self.out.borrow_mut(), text)
+        self.out.borrow_mut().append(text)
     }
 
     fn tag_from(&self, start: i32, tag: &str) {
-        md_out_tag_from(&mut self.out.borrow_mut(), start, Some(tag.as_bytes()))
+        self.out.borrow_mut().tag_from(start, Some(tag.as_bytes()))
     }
 
     /// text with tag over it (append_tagged_len())
@@ -99,7 +99,7 @@ impl Render {
 
     /// New line info for the next preview line
     fn line_info_new(&self, file_line: usize) -> OrgLineInfo {
-        OrgLineInfo { buffer_line: md_out_line(&self.out.borrow()), file_line: file_line as i32, ..Default::default() }
+        OrgLineInfo { buffer_line: self.out.borrow().line(), file_line: file_line as i32, ..Default::default() }
     }
 
     /// [[target][label]] whose target is a picture: the picture (read now),
@@ -117,11 +117,11 @@ impl Render {
         let local = img_path.as_ref().and_then(|p| image_local_file(p.as_bytes()));
         // Natural size, shrunk to the view width
         if let Some(pix) = local.and_then(|l| image_from_file(&l, FIT_IMAGE_MAX_WIDTH)) {
-            md_out_add_image(&mut self.out.borrow_mut(), gtk4::prelude::Cast::upcast_ref(&pix));
+            self.out.borrow_mut().add_image(gtk4::prelude::Cast::upcast_ref(&pix));
             return;
         }
         let start = self.offset();
-        md_out_add_glyph(&mut self.out.borrow_mut(), Some(b"image"), None);
+        self.out.borrow_mut().add_glyph(Some(b"image"), None);
         let mut ph = b"[".to_vec();
         ph.extend_from_slice(label);
         ph.push(b']');
@@ -478,7 +478,7 @@ pub fn org_render_parse(
             let is_folded = global_fold == OrgVisibility::Overview
                 || global_fold == OrgVisibility::Contents
                 || folded_lines.is_some_and(|f| f.contains(&(i as i32)));
-            md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
+            r.out.borrow_mut().mark_source(i as i32);
             let mut info = r.line_info_new(i);
             r.heading(&mut info, raw, hlevel, is_folded);
             line_maps.push(info);
@@ -490,7 +490,7 @@ pub fn org_render_parse(
         if skip_until_heading_level > 0 {
             continue; // inside a folded subtree
         }
-        md_out_mark_source(&mut r.out.borrow_mut(), i as i32);
+        r.out.borrow_mut().mark_source(i as i32);
 
         let trimmed = strip(raw);
         // Drawer lines: :PROPERTIES: ... :END:

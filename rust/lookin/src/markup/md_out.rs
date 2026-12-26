@@ -93,50 +93,52 @@ pub fn md_out_new() -> Box<MdOut> {
     Box::default()
 }
 
-pub fn md_out_offset(out: &MdOut) -> i32 {
-    out.n_chars
-}
-
-pub fn md_out_line(out: &MdOut) -> i32 {
-    out.n_lines
-}
-
-/// Append text (all its bytes)
-pub fn md_out_append(out: &mut MdOut, text: &[u8]) {
-    out.text.extend_from_slice(text);
-    out.n_chars += glib::utf8_strlen(text) as i32;
-    out.n_lines += text.iter().filter(|&&c| c == b'\n').count() as i32;
-}
-
-/// Append text (up to a NUL byte) with tag (None: none)
-pub fn md_out_append_tagged(out: &mut MdOut, text: &[u8], tag: Option<&[u8]>) {
-    let start = out.n_chars;
-    md_out_append(out, glib::until_nul(text));
-    md_out_tag_from(out, start, tag);
-}
-
-/// Tag the text from start to here (nothing if empty, or no tag)
-pub fn md_out_tag_from(out: &mut MdOut, start: i32, tag: Option<&[u8]>) {
-    let Some(tag) = tag else { return };
-    if start >= out.n_chars {
-        return;
+impl MdOut {
+    pub fn offset(&self) -> i32 {
+        self.n_chars
     }
-    out.spans.push(MdSpan { start, end: out.n_chars, tag: intern(tag) });
-}
 
-/// A link to url (up to a NUL byte) on the text from start to here
-pub fn md_out_link_from(out: &mut MdOut, start: i32, url: &[u8]) {
-    if start >= out.n_chars {
-        return;
+    pub fn line(&self) -> i32 {
+        self.n_lines
     }
-    out.links.push(MdLinkSpan { start, end: out.n_chars, url: glib::until_nul(url).to_vec() });
-}
 
-/// Adds an object here, then its character when it takes room in the text
-fn add_object(out: &mut MdOut, object: MdObject, in_text: bool) {
-    out.objects.push(object);
-    if in_text {
-        md_out_append(out, OBJECT_CHAR);
+    /// Append text (all its bytes)
+    pub fn append(&mut self, text: &[u8]) {
+        self.text.extend_from_slice(text);
+        self.n_chars += glib::utf8_strlen(text) as i32;
+        self.n_lines += text.iter().filter(|&&c| c == b'\n').count() as i32;
+    }
+
+    /// Append text (up to a NUL byte) with tag (None: none)
+    pub fn append_tagged(&mut self, text: &[u8], tag: Option<&[u8]>) {
+        let start = self.n_chars;
+        self.append(glib::until_nul(text));
+        self.tag_from(start, tag);
+    }
+
+    /// Tag the text from start to here (nothing if empty, or no tag)
+    pub fn tag_from(&mut self, start: i32, tag: Option<&[u8]>) {
+        let Some(tag) = tag else { return };
+        if start >= self.n_chars {
+            return;
+        }
+        self.spans.push(MdSpan { start, end: self.n_chars, tag: intern(tag) });
+    }
+
+    /// A link to url (up to a NUL byte) on the text from start to here
+    pub fn link_from(&mut self, start: i32, url: &[u8]) {
+        if start >= self.n_chars {
+            return;
+        }
+        self.links.push(MdLinkSpan { start, end: self.n_chars, url: glib::until_nul(url).to_vec() });
+    }
+
+    /// Adds an object here, then its character when it takes room in the text
+    fn add_object(&mut self, object: MdObject, in_text: bool) {
+        self.objects.push(object);
+        if in_text {
+            self.append(OBJECT_CHAR);
+        }
     }
 }
 
@@ -145,69 +147,77 @@ fn dup(s: Option<&[u8]>) -> Option<Vec<u8>> {
     s.map(|s| glib::until_nul(s).to_vec())
 }
 
-pub fn md_out_add_image(out: &mut MdOut, image: &gtk4::glib::Object) {
-    let offset = out.n_chars;
-    add_object(
-        out,
-        MdObject { kind: MdObjectKind::Image, offset, image: Some(image.clone()), ..Default::default() },
-        true,
-    );
-}
-
-/// The glyph (icon name) and a space, both with tag
-pub fn md_out_add_glyph(out: &mut MdOut, glyph: Option<&[u8]>, tag: Option<&[u8]>) {
-    let start = out.n_chars;
-    add_object(
-        out,
-        MdObject { kind: MdObjectKind::Glyph, offset: start, name: dup(glyph), ..Default::default() },
-        true,
-    );
-    md_out_append(out, b" ");
-    md_out_tag_from(out, start, tag);
-}
-
-/// A table on a line of its own
-pub fn md_out_add_table(out: &mut MdOut, rows: Vec<Vec<Vec<u8>>>, aligns: Vec<Vec<u8>>, cols: u32) {
-    let offset = out.n_chars;
-    add_object(out, MdObject { kind: MdObjectKind::Table, offset, rows, aligns, cols, ..Default::default() }, true);
-    md_out_append(out, b"\n");
-}
-
-pub fn md_out_add_math(out: &mut MdOut, tex: Option<&[u8]>, display: bool) {
-    let name = display.then(|| b"display".to_vec());
-    let offset = out.n_chars;
-    add_object(out, MdObject { kind: MdObjectKind::Math, offset, text: dup(tex), name, ..Default::default() }, true);
-}
-
-/// A display formula on a line of its own
-pub fn md_out_add_display_math(out: &mut MdOut, tex: Option<&[u8]>) {
-    if out.text.last().is_some_and(|&c| c != b'\n') {
-        md_out_append(out, b"\n");
+impl MdOut {
+    pub fn add_image(&mut self, image: &gtk4::glib::Object) {
+        let offset = self.n_chars;
+        self.add_object(
+            MdObject { kind: MdObjectKind::Image, offset, image: Some(image.clone()), ..Default::default() },
+            true,
+        );
     }
-    let start = out.n_chars;
-    md_out_add_math(out, tex, true);
-    md_out_append(out, b"\n");
-    md_out_tag_from(out, start, Some(b"md_math_display"));
-}
 
-/// Code from start, highlighted by its language (info)
-pub fn md_out_add_code(out: &mut MdOut, start: i32, code: Option<&[u8]>, info: Option<&[u8]>) {
-    add_object(
-        out,
-        MdObject { kind: MdObjectKind::Code, offset: start, name: dup(info), text: dup(code), ..Default::default() },
-        false,
-    );
-}
+    /// The glyph (icon name) and a space, both with tag
+    pub fn add_glyph(&mut self, glyph: Option<&[u8]>, tag: Option<&[u8]>) {
+        let start = self.n_chars;
+        self.add_object(
+            MdObject { kind: MdObjectKind::Glyph, offset: start, name: dup(glyph), ..Default::default() },
+            true,
+        );
+        self.append(b" ");
+        self.tag_from(start, tag);
+    }
 
-/// Source line line is shown from here
-pub fn md_out_mark_source(out: &mut MdOut, line: i32) {
-    if let Some(last) = out.sources.last() {
-        // Same offset: the lines since the last point printed nothing
-        if line <= last.line || last.offset == out.n_chars {
-            return;
+    /// A table on a line of its own
+    pub fn add_table(&mut self, rows: Vec<Vec<Vec<u8>>>, aligns: Vec<Vec<u8>>, cols: u32) {
+        let offset = self.n_chars;
+        self.add_object(MdObject { kind: MdObjectKind::Table, offset, rows, aligns, cols, ..Default::default() }, true);
+        self.append(b"\n");
+    }
+
+    pub fn add_math(&mut self, tex: Option<&[u8]>, display: bool) {
+        let name = display.then(|| b"display".to_vec());
+        let offset = self.n_chars;
+        self.add_object(
+            MdObject { kind: MdObjectKind::Math, offset, text: dup(tex), name, ..Default::default() },
+            true,
+        );
+    }
+
+    /// A display formula on a line of its own
+    pub fn add_display_math(&mut self, tex: Option<&[u8]>) {
+        if self.text.last().is_some_and(|&c| c != b'\n') {
+            self.append(b"\n");
         }
+        let start = self.n_chars;
+        self.add_math(tex, true);
+        self.append(b"\n");
+        self.tag_from(start, Some(b"md_math_display"));
     }
-    out.sources.push(MdSource { offset: out.n_chars, line });
+
+    /// Code from start, highlighted by its language (info)
+    pub fn add_code(&mut self, start: i32, code: Option<&[u8]>, info: Option<&[u8]>) {
+        self.add_object(
+            MdObject {
+                kind: MdObjectKind::Code,
+                offset: start,
+                name: dup(info),
+                text: dup(code),
+                ..Default::default()
+            },
+            false,
+        );
+    }
+
+    /// Source line line is shown from here
+    pub fn mark_source(&mut self, line: i32) {
+        if let Some(last) = self.sources.last() {
+            // Same offset: the lines since the last point printed nothing
+            if line <= last.line || last.offset == self.n_chars {
+                return;
+            }
+        }
+        self.sources.push(MdSource { offset: self.n_chars, line });
+    }
 }
 
 /// The last point whose key is at or before value (the first one if none)

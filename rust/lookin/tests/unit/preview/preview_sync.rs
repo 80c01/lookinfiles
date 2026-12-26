@@ -14,7 +14,7 @@ use crate::support::{iterate, wait_for, Suite};
 use gtk4::prelude::*;
 use gtk4::{Adjustment, Orientation, ScrolledWindow, TextBuffer, TextView, Widget, Window};
 use lookin::core::app_types::{App, Tab};
-use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
+use lookin::markup::md_out::md_out_new;
 use lookin::preview::preview_state::{self, preview_state_free, preview_state_set_page};
 use lookin::preview::preview_sync::*;
 use std::time::{Duration, Instant};
@@ -256,8 +256,8 @@ fn goto() {
     // A rendered document: its source line
     let mut md = md_out_new();
     for i in 0..200 {
-        md_out_mark_source(&mut md, i * 2);
-        md_out_append(&mut md, b"para\n");
+        md.mark_source(i * 2);
+        md.append(b"para\n");
     }
     goto_line(f.app, Some(PATH), 160);
     preview_sync_loading(f.app, PATH.as_bytes());

@@ -56,7 +56,7 @@ fn rows_of(rows: &[&[&str]]) -> Vec<Vec<Vec<u8>>> {
 fn text() {
     let mut rs = rows_of(&[&["Name", "`Size`"], &["**big** file", "[a link](x.md)"], &["\\*x"]]);
     let mut md = Out(md_out_new());
-    markdown_table_append_text(&mut md.0, &mut rs, 2);
+    md.0.append_table_text(&mut rs, 2);
     assert_eq!(
         md.text(),
         concat!(
@@ -80,7 +80,7 @@ fn text() {
     drop(md);
     // No column: nothing
     let mut md = Out(md_out_new());
-    markdown_table_append_text(&mut md.0, &mut rs, 0);
+    md.0.append_table_text(&mut rs, 0);
     assert_eq!(md.n_chars(), 0);
 }
 

@@ -40,7 +40,7 @@ fn ensure(buffer: &gtk4::TextBuffer) {
 }
 
 fn append(md: &mut MdOut, text: &str) {
-    md_out_append(md, text.as_bytes());
+    md.append(text.as_bytes());
 }
 
 /// The names of the tags at offset with their object
@@ -66,12 +66,12 @@ fn text_tags_links() {
     markdown_link_add(&buffer, &a, &b, b"old.md");
 
     let mut md = md_out_new();
-    md_out_append_tagged(&mut md, b"Bold", Some(b"md_bold"));
+    md.append_tagged(b"Bold", Some(b"md_bold"));
     append(&mut md, " and ");
-    let start = md_out_offset(&md);
+    let start = md.offset();
     append(&mut md, "link");
-    md_out_link_from(&mut md, start, b"http://x.org");
-    md_out_append_tagged(&mut md, b" odd", Some(b"no_such_tag"));
+    md.link_from(start, b"http://x.org");
+    md.append_tagged(b" odd", Some(b"no_such_tag"));
     md_out_show(&buffer, Some(&view), &md);
 
     assert_eq!(text_of(&buffer), "Bold and link odd");
@@ -101,11 +101,11 @@ fn objects() {
     let mut md = md_out_new();
     append(&mut md, "a");
     let pix = gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 30, 20).expect("a pixbuf");
-    md_out_add_image(&mut md, pix.upcast_ref());
-    md_out_add_glyph(&mut md, Some(b"note"), None);
-    md_out_add_math(&mut md, Some(b"a_{i_j}"), false);
+    md.add_image(pix.upcast_ref());
+    md.add_glyph(Some(b"note"), None);
+    md.add_math(Some(b"a_{i_j}"), false);
     let (rows, aligns) = one_cell();
-    md_out_add_table(&mut md, rows, aligns, 1);
+    md.add_table(rows, aligns, 1);
     append(&mut md, "z");
     md_out_show(&buffer, None, &md);
 
@@ -145,7 +145,7 @@ fn table_view() {
     ensure(&buffer);
     let mut md = md_out_new();
     let (rows, aligns) = one_cell();
-    md_out_add_table(&mut md, rows, aligns, 1);
+    md.add_table(rows, aligns, 1);
     md_out_show(&buffer, Some(&view), &md);
     assert!(buffer.iter_at_offset(0).child_anchor().is_some());
     win.destroy();
@@ -163,9 +163,9 @@ fn code() {
     let mut md = md_out_new();
     let code = b"int main(void) { return 0; }\n";
     append(&mut md, "> ");
-    let start = md_out_offset(&md);
-    md_out_append(&mut md, code);
-    md_out_add_code(&mut md, start, Some(code), Some(b"C{.line-numbers}"));
+    let start = md.offset();
+    md.append(code);
+    md.add_code(start, Some(code), Some(b"C{.line-numbers}"));
     md_out_show(&buffer, None, &md);
     // "int": a keyword colour
     let coloured = tags_at(&buffer, 2).iter().any(|(n, _)| n.as_deref().is_some_and(|n| n.starts_with("md_hl_")));

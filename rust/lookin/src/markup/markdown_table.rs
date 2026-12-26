@@ -8,7 +8,7 @@
 
 use crate::glib::markup_escape as escape;
 use crate::markup::markdown_link::{markdown_link_connect_label, markdown_link_enabled};
-use crate::markup::md_out::{md_out_append_tagged, MdOut};
+use crate::markup::md_out::MdOut;
 use crate::theme::fonts::FontRole;
 use crate::theme::palette::{color_bytes, PAL_BG_CODE_INLINE, PAL_LINK, PAL_SYN_ESCAPE};
 use gtk4::prelude::*;
@@ -396,70 +396,72 @@ pub fn markdown_table_insert_grid(
     }
 }
 
-/// Without a view (no widgets): a text table with box-drawing borders
-///
-/// The cells of rows are replaced by their plain text.
-pub fn markdown_table_append_text(out: &mut MdOut, rows: &mut [Vec<Vec<u8>>], cols: u32) {
-    if cols == 0 {
-        return;
-    }
-    for rc in rows.iter_mut() {
-        for cell in rc.iter_mut() {
-            *cell = crate::glib::until_nul(&clean_table_cell_text(crate::glib::until_nul(cell))).to_vec();
+impl MdOut {
+    /// Without a view (no widgets): a text table with box-drawing borders
+    ///
+    /// The cells of rows are replaced by their plain text.
+    pub fn append_table_text(&mut self, rows: &mut [Vec<Vec<u8>>], cols: u32) {
+        if cols == 0 {
+            return;
         }
-    }
-    let row_list = &*rows;
-    let cols = cols as usize;
-    let mut col_widths = vec![3usize; cols];
-    for cells in row_list {
-        for c in 0..cells.len().min(cols) {
-            let clen = crate::glib::utf8_strlen(&cells[c]);
-            if clen > col_widths[c] {
-                col_widths[c] = clen;
+        for rc in rows.iter_mut() {
+            for cell in rc.iter_mut() {
+                *cell = crate::glib::until_nul(&clean_table_cell_text(crate::glib::until_nul(cell))).to_vec();
             }
         }
-    }
-
-    let mut border_top = "┌".to_string();
-    let mut border_mid = "├".to_string();
-    let mut border_bot = "└".to_string();
-    for c in 0..cols {
-        for _ in 0..col_widths[c] + 2 {
-            border_top.push('─');
-            border_mid.push('─');
-            border_bot.push('─');
+        let row_list = &*rows;
+        let cols = cols as usize;
+        let mut col_widths = vec![3usize; cols];
+        for cells in row_list {
+            for c in 0..cells.len().min(cols) {
+                let clen = crate::glib::utf8_strlen(&cells[c]);
+                if clen > col_widths[c] {
+                    col_widths[c] = clen;
+                }
+            }
         }
-        if c + 1 < cols {
-            border_top.push('┬');
-            border_mid.push('┼');
-            border_bot.push('┴');
-        } else {
-            border_top.push_str("┐\n");
-            border_mid.push_str("┤\n");
-            border_bot.push_str("┘\n");
-        }
-    }
-    let mut tagged = |text: &[u8], tag: &str| md_out_append_tagged(out, text, Some(tag.as_bytes()));
 
-    tagged(border_top.as_bytes(), "md_table_border");
-
-    for (r, cells) in row_list.iter().enumerate() {
-        let mut row_str = "│".as_bytes().to_vec();
+        let mut border_top = "┌".to_string();
+        let mut border_mid = "├".to_string();
+        let mut border_bot = "└".to_string();
         for c in 0..cols {
-            let cell_text: &[u8] = if c < cells.len() { &cells[c] } else { b"" };
-            let clen = crate::glib::utf8_strlen(cell_text);
-            let pad = col_widths[c].saturating_sub(clen);
-            row_str.push(b' ');
-            row_str.extend_from_slice(cell_text);
-            row_str.extend(std::iter::repeat_n(b' ', pad));
-            row_str.extend_from_slice(" │".as_bytes());
+            for _ in 0..col_widths[c] + 2 {
+                border_top.push('─');
+                border_mid.push('─');
+                border_bot.push('─');
+            }
+            if c + 1 < cols {
+                border_top.push('┬');
+                border_mid.push('┼');
+                border_bot.push('┴');
+            } else {
+                border_top.push_str("┐\n");
+                border_mid.push_str("┤\n");
+                border_bot.push_str("┘\n");
+            }
         }
-        row_str.push(b'\n');
-        tagged(&row_str, if r == 0 { "md_table_header" } else { "md_table" });
-        if r == 0 {
-            tagged(border_mid.as_bytes(), "md_table_border");
-        }
-    }
+        let mut tagged = |text: &[u8], tag: &str| self.append_tagged(text, Some(tag.as_bytes()));
 
-    tagged(border_bot.as_bytes(), "md_table_border");
+        tagged(border_top.as_bytes(), "md_table_border");
+
+        for (r, cells) in row_list.iter().enumerate() {
+            let mut row_str = "│".as_bytes().to_vec();
+            for c in 0..cols {
+                let cell_text: &[u8] = if c < cells.len() { &cells[c] } else { b"" };
+                let clen = crate::glib::utf8_strlen(cell_text);
+                let pad = col_widths[c].saturating_sub(clen);
+                row_str.push(b' ');
+                row_str.extend_from_slice(cell_text);
+                row_str.extend(std::iter::repeat_n(b' ', pad));
+                row_str.extend_from_slice(" │".as_bytes());
+            }
+            row_str.push(b'\n');
+            tagged(&row_str, if r == 0 { "md_table_header" } else { "md_table" });
+            if r == 0 {
+                tagged(border_mid.as_bytes(), "md_table_border");
+            }
+        }
+
+        tagged(border_bot.as_bytes(), "md_table_border");
+    }
 }

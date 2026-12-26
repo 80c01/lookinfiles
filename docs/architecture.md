@@ -1591,7 +1591,7 @@ Layers, from bottom to top
   view where it is, to the pixel: `restore_delta`, placed again in the frame
   clock's `layout` phase while the new lines get their height). Rendered
   documents map their
-  source lines with `MdOut.sources` (`md_out_mark_source()`, set by the
+  source lines with `MdOut.sources` (`MdOut::mark_source()`, set by the
   Markdown parser and `org_render`); text previews go line by line.
   `preview_sync_goto_line()` makes the next load of a file open on a line
   (a Deep Search match) instead of its top.

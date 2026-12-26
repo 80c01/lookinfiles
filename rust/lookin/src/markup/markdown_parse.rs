@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
-use crate::markup::markdown_table::{markdown_table_append_text, markdown_table_split_row};
+use crate::markup::markdown_table::markdown_table_split_row;
 use crate::markup::md_out::*;
 use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
 use gtk4::prelude::*;
@@ -46,10 +46,6 @@ fn ascii_ncase_eq(s: &[u8], i: usize, prefix: &[u8]) -> bool {
     (0..prefix.len()).all(|k| at(s, i + k).eq_ignore_ascii_case(&prefix[k]))
 }
 
-fn is_space(c: u8) -> bool {
-    crate::glib::is_space(c)
-}
-
 /// The character at i, whole (a multi-byte character is not cut), within s
 fn char_len(s: &[u8], i: usize) -> usize {
     let n = match at(s, i) {
@@ -74,15 +70,15 @@ impl Out<'_> {
     }
 
     fn offset(self) -> i32 {
-        md_out_offset(&self.0.borrow())
+        self.0.borrow().offset()
     }
 
     fn append(self, b: &[u8]) {
-        self.with(|m| md_out_append(m, b));
+        self.with(|m| m.append(b));
     }
 
     fn tag_from(self, start: i32, tag: &str) {
-        self.with(|m| md_out_tag_from(m, start, Some(tag.as_bytes())));
+        self.with(|m| m.tag_from(start, Some(tag.as_bytes())));
     }
 
     fn tagged(self, b: &[u8], tag: &str) {
@@ -92,25 +88,25 @@ impl Out<'_> {
     }
 
     fn link_from(self, start: i32, url: &[u8]) {
-        self.with(|m| md_out_link_from(m, start, url));
+        self.with(|m| m.link_from(start, url));
     }
 
     fn display_math(self, tex: &[u8]) {
-        self.with(|m| md_out_add_display_math(m, Some(tex)));
+        self.with(|m| m.add_display_math(Some(tex)));
     }
 
     /// The last byte of the text
     fn last_byte(self) -> Option<u8> {
         self.0.borrow().text.last().copied()
     }
-}
 
-/// A link's text, recorded with its url
-fn append_link(out: Out, text: &[u8], url: &[u8]) {
-    let start = out.offset();
-    out.append(text);
-    out.tag_from(start, "md_link");
-    out.link_from(start, url);
+    /// A link's text, recorded with its url
+    fn append_link(self, text: &[u8], url: &[u8]) {
+        let start = self.offset();
+        self.append(text);
+        self.tag_from(start, "md_link");
+        self.link_from(start, url);
+    }
 }
 
 /// The file a picture's url names: a path (absolute or from doc_dir) or a
@@ -147,24 +143,26 @@ fn image_path(url: &[u8], doc_dir: Option<&[u8]>) -> Option<Vec<u8>> {
     None
 }
 
-/// ![alt](url) or <img>: the picture (read now), at most max_width pixels
-/// wide, else its alt text with a glyph
-fn append_image(out: Out, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: i32) {
-    // Natural size, shrunk to the view width (VS Code)
-    let pix = image_from_data_uri(url, max_width)
-        .or_else(|| image_path(url, doc_dir).and_then(|path| image_from_file(&path, max_width)));
-    if let Some(pix) = pix {
-        out.with(|m| md_out_add_image(m, pix.upcast_ref()));
-        return;
+impl Out<'_> {
+    /// ![alt](url) or <img>: the picture (read now), at most max_width pixels
+    /// wide, else its alt text with a glyph
+    fn append_image(self, alt: &[u8], url: &[u8], doc_dir: Option<&[u8]>, max_width: i32) {
+        // Natural size, shrunk to the view width (VS Code)
+        let pix = image_from_data_uri(url, max_width)
+            .or_else(|| image_path(url, doc_dir).and_then(|path| image_from_file(&path, max_width)));
+        if let Some(pix) = pix {
+            self.with(|m| m.add_image(pix.upcast_ref()));
+            return;
+        }
+        let start = self.offset();
+        self.with(|m| m.add_glyph(Some(b"image"), None));
+        let mut placeholder = Vec::with_capacity(alt.len() + 2);
+        placeholder.push(b'[');
+        placeholder.extend_from_slice(alt);
+        placeholder.push(b']');
+        self.append(&placeholder);
+        self.tag_from(start, "md_image");
     }
-    let start = out.offset();
-    out.with(|m| md_out_add_glyph(m, Some(b"image"), None));
-    let mut placeholder = Vec::with_capacity(alt.len() + 2);
-    placeholder.push(b'[');
-    placeholder.extend_from_slice(alt);
-    placeholder.push(b']');
-    out.append(&placeholder);
-    out.tag_from(start, "md_image");
 }
 
 /// The ']' closing a link label starting at p (after its '['), brackets
@@ -204,7 +202,7 @@ fn find_dest_end(s: &[u8], mut p: usize) -> Option<usize> {
             }
         } else if c == b'\\' && at(s, p + 1) != 0 {
             p += 1;
-        } else if (c == b'"' || c == b'\'') && p > 0 && is_space(s[p - 1]) {
+        } else if (c == b'"' || c == b'\'') && p > 0 && crate::glib::is_space(s[p - 1]) {
             quote = c;
         } else if c == b'(' {
             depth += 1;
@@ -239,7 +237,7 @@ fn html_attr(s: &[u8], tag: usize, len: usize, name: &[u8]) -> Option<Vec<u8>> {
     let end_tag = tag + len;
     let mut p = tag;
     while p + n < end_tag {
-        if !is_space(at(s, p)) || !ascii_ncase_eq(s, p + 1, name) {
+        if !crate::glib::is_space(at(s, p)) || !ascii_ncase_eq(s, p + 1, name) {
             p += 1;
             continue;
         }
@@ -263,7 +261,7 @@ fn html_attr(s: &[u8], tag: usize, len: usize, name: &[u8]) -> Option<Vec<u8>> {
             v += 1;
         } else {
             let mut e = v;
-            while e < end_tag && !is_space(at(s, e)) && at(s, e) != b'>' && at(s, e) != b'/' {
+            while e < end_tag && !crate::glib::is_space(at(s, e)) && at(s, e) != b'>' && at(s, e) != b'/' {
                 e += 1;
             }
             end = Some(e);
@@ -273,29 +271,31 @@ fn html_attr(s: &[u8], tag: usize, len: usize, name: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// <img src="..." alt="..." width="..."> of len bytes at tag
-fn append_html_image(out: Out, s: &[u8], tag: usize, len: usize, doc_dir: Option<&[u8]>) {
-    let Some(src) = html_attr(s, tag, len, b"src") else { return };
-    let alt = html_attr(s, tag, len, b"alt");
-    let width = html_attr(s, tag, len, b"width");
-    let mut max_width = FIT_IMAGE_MAX_WIDTH;
-    if let Some(width) = width.as_ref() {
-        if !width.contains(&b'%') {
-            let (w, _) = crate::glib::ascii_strtoll(width);
-            if w > 0 {
-                max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as i32;
+impl Out<'_> {
+    /// <img src="..." alt="..." width="..."> of len bytes at tag
+    fn append_html_image(self, s: &[u8], tag: usize, len: usize, doc_dir: Option<&[u8]>) {
+        let Some(src) = html_attr(s, tag, len, b"src") else { return };
+        let alt = html_attr(s, tag, len, b"alt");
+        let width = html_attr(s, tag, len, b"width");
+        let mut max_width = FIT_IMAGE_MAX_WIDTH;
+        if let Some(width) = width.as_ref() {
+            if !width.contains(&b'%') {
+                let (w, _) = crate::glib::ascii_strtoll(width);
+                if w > 0 {
+                    max_width = w.min(FIT_IMAGE_MAX_WIDTH as i64) as i32;
+                }
             }
         }
+        let url = crate::glib::strip(&src);
+        self.append_image(alt.as_deref().unwrap_or(url), url, doc_dir, max_width);
     }
-    let url = crate::glib::strip(&src);
-    append_image(out, alt.as_deref().unwrap_or(url), url, doc_dir, max_width);
-}
 
-/// inner rendered with tag over it
-fn append_inline_tagged(out: Out, inner: &[u8], tag: &str, doc_dir: Option<&[u8]>) {
-    let start = out.offset();
-    append_inline(out, inner, doc_dir);
-    out.tag_from(start, tag);
+    /// inner rendered with tag over it
+    fn append_inline_tagged(self, inner: &[u8], tag: &str, doc_dir: Option<&[u8]>) {
+        let start = self.offset();
+        self.append_inline(inner, doc_dir);
+        self.tag_from(start, tag);
+    }
 }
 
 const ENTITIES: [(&[u8], &[u8]); 6] =
@@ -337,7 +337,7 @@ fn math_env_at(s: &[u8], p: usize) -> Option<&'static [u8]> {
 }
 
 fn is_blank(s: &[u8]) -> bool {
-    s.iter().all(|&c| is_space(c))
+    s.iter().all(|&c| crate::glib::is_space(c))
 }
 
 /// The first close at or after p that is not escaped (\$), or None
@@ -374,13 +374,13 @@ fn find_math(s: &[u8], p: usize) -> Option<(Vec<u8>, usize, bool)> {
         close_len = 2;
         display = true;
     } else if at(s, p) == b'$' {
-        if at(s, p + 1) == 0 || is_space(at(s, p + 1)) {
+        if at(s, p + 1) == 0 || crate::glib::is_space(at(s, p + 1)) {
             return None;
         }
         start = p + 1;
         let mut c = find_close(s, start, b"$");
         while let Some(ci) = c {
-            if !is_space(s[ci - 1]) && !at(s, ci + 1).is_ascii_digit() && at(s, ci + 1) != b'$' {
+            if !crate::glib::is_space(s[ci - 1]) && !at(s, ci + 1).is_ascii_digit() && at(s, ci + 1) != b'$' {
                 break;
             }
             c = find_close(s, ci + 1, b"$");
@@ -421,96 +421,16 @@ fn find_math(s: &[u8], p: usize) -> Option<(Vec<u8>, usize, bool)> {
     Some((inner.to_vec(), close + close_len, display))
 }
 
-/// Inline formatting: emphasis, code, links, pictures, autolinks, entities, math
-fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
-    let s = text;
-    let mut p = 0usize;
-    while at(s, p) != 0 {
+impl Out<'_> {
+    /// The struck, bold or italic text at p: the place after it
+    fn append_emphasis(self, s: &[u8], p: usize, doc_dir: Option<&[u8]>) -> Option<usize> {
         let c = s[p];
         let c1 = at(s, p + 1);
-        // Math: $x$, $$x$$, \(x\), \[x\], \begin{align}...\end{align}
-        if c == b'$' || (c == b'\\' && (c1 == b'(' || c1 == b'[' || c1 == b'b')) {
-            if let Some((tex, mut end, display)) = find_math(s, p) {
-                let ctex = crate::glib::until_nul(&tex);
-                if display {
-                    out.with(|m| md_out_add_display_math(m, Some(ctex)));
-                    while at(s, end) == b' ' {
-                        end += 1;
-                    }
-                } else {
-                    out.with(|m| md_out_add_math(m, Some(ctex), false));
-                }
-                p = end;
-                continue;
-            }
-        }
-
-        // Backslash escape
-        if c == b'\\' && c1 != 0 {
-            p += 1;
-            let n = char_len(s, p);
-            out.append(&s[p..p + n]);
-            p += n;
-            continue;
-        }
-
-        // Image: ![alt](url)
-        if c == b'!' && c1 == b'[' {
-            let alt_end = find_label_end(s, p + 2);
-            let url_end = match alt_end {
-                Some(a) if at(s, a + 1) == b'(' => find_dest_end(s, a + 2),
-                _ => None,
-            };
-            if let (Some(alt_end), Some(url_end)) = (alt_end, url_end) {
-                let url = dest_url(&s[alt_end + 2..url_end]);
-                append_image(out, &s[p + 2..alt_end], &url, doc_dir, FIT_IMAGE_MAX_WIDTH);
-                p = url_end + 1;
-                continue;
-            }
-        }
-
-        // Link: [label](url); the label may hold a picture (a badge)
-        if c == b'[' {
-            let label_end = find_label_end(s, p + 1);
-            let url_end = match label_end {
-                Some(l) if at(s, l + 1) == b'(' => find_dest_end(s, l + 2),
-                _ => None,
-            };
-            if let (Some(label_end), Some(url_end)) = (label_end, url_end) {
-                let url = dest_url(&s[label_end + 2..url_end]);
-                if label_end == p + 1 {
-                    append_link(out, &url, &url);
-                } else {
-                    let start = out.offset();
-                    append_inline(out, &s[p + 1..label_end], doc_dir);
-                    out.tag_from(start, "md_link");
-                    out.link_from(start, &url);
-                }
-                p = url_end + 1;
-                continue;
-            }
-        }
-
-        // Inline code: `code` or ``code``
-        if c == b'`' {
-            let bcount = if c1 == b'`' { 2 } else { 1 };
-            let code_start = p + bcount;
-            let code_end = if bcount == 2 { find(s, code_start, b"``") } else { find_byte(s, code_start, b'`') };
-            if let Some(code_end) = code_end {
-                let start = out.offset();
-                out.append(&s[code_start..code_end]);
-                out.tag_from(start, "md_inline_code");
-                p = code_end + bcount;
-                continue;
-            }
-        }
-
         // Strikethrough: ~~text~~
         if c == b'~' && c1 == b'~' {
             if let Some(strike_end) = find(s, p + 2, b"~~") {
-                append_inline_tagged(out, &s[p + 2..strike_end], "md_strike", doc_dir);
-                p = strike_end + 2;
-                continue;
+                self.append_inline_tagged(&s[p + 2..strike_end], "md_strike", doc_dir);
+                return Some(strike_end + 2);
             }
         }
 
@@ -518,9 +438,8 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         if has_prefix(s, p, b"***") || has_prefix(s, p, b"___") {
             let delim: &[u8] = if c == b'*' { b"***" } else { b"___" };
             if let Some(bi_end) = find(s, p + 3, delim) {
-                append_inline_tagged(out, &s[p + 3..bi_end], "md_bold_italic", doc_dir);
-                p = bi_end + 3;
-                continue;
+                self.append_inline_tagged(&s[p + 3..bi_end], "md_bold_italic", doc_dir);
+                return Some(bi_end + 3);
             }
         }
 
@@ -528,9 +447,8 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
         if has_prefix(s, p, b"**") || has_prefix(s, p, b"__") {
             let delim: &[u8] = if c == b'*' { b"**" } else { b"__" };
             if let Some(b_end) = find(s, p + 2, delim) {
-                append_inline_tagged(out, &s[p + 2..b_end], "md_bold", doc_dir);
-                p = b_end + 2;
-                continue;
+                self.append_inline_tagged(&s[p + 2..b_end], "md_bold", doc_dir);
+                return Some(b_end + 2);
             }
         }
 
@@ -542,56 +460,149 @@ fn append_inline(out: Out, text: &[u8], doc_dir: Option<&[u8]>) {
             if !skip {
                 if let Some(it_end) = find_byte(s, p + 1, delim) {
                     if it_end != p + 1 && (delim != b'_' || !at(s, it_end + 1).is_ascii_alphanumeric()) {
-                        append_inline_tagged(out, &s[p + 1..it_end], "md_italic", doc_dir);
-                        p = it_end + 1;
-                        continue;
+                        self.append_inline_tagged(&s[p + 1..it_end], "md_italic", doc_dir);
+                        return Some(it_end + 1);
                     }
                 }
             }
         }
+        None
+    }
 
-        // Autolink: <http://...> or <https://...>; <img>, <br>; other tags dropped
-        if c == b'<' {
-            if let Some(closing) = find_byte(s, p + 1, b'>') {
-                if has_prefix(s, p + 1, b"http://")
-                    || has_prefix(s, p + 1, b"https://")
-                    || has_prefix(s, p + 1, b"mailto:")
-                {
-                    let url = &s[p + 1..closing];
-                    append_link(out, url, url);
-                } else if ascii_ncase_eq(s, p, b"<img") && (is_space(at(s, p + 4)) || at(s, p + 4) == b'/') {
-                    append_html_image(out, s, p, closing + 1 - p, doc_dir);
-                } else if ascii_ncase_eq(s, p, b"<br>")
-                    || ascii_ncase_eq(s, p, b"<br/>")
-                    || ascii_ncase_eq(s, p, b"<br />")
-                {
-                    out.append(b"\n");
+    /// Inline formatting: emphasis, code, links, pictures, autolinks, entities, math
+    fn append_inline(self, text: &[u8], doc_dir: Option<&[u8]>) {
+        let s = text;
+        let mut p = 0usize;
+        while at(s, p) != 0 {
+            let c = s[p];
+            let c1 = at(s, p + 1);
+            // Math: $x$, $$x$$, \(x\), \[x\], \begin{align}...\end{align}
+            if c == b'$' || (c == b'\\' && (c1 == b'(' || c1 == b'[' || c1 == b'b')) {
+                if let Some((tex, mut end, display)) = find_math(s, p) {
+                    let ctex = crate::glib::until_nul(&tex);
+                    if display {
+                        self.with(|m| m.add_display_math(Some(ctex)));
+                        while at(s, end) == b' ' {
+                            end += 1;
+                        }
+                    } else {
+                        self.with(|m| m.add_math(Some(ctex), false));
+                    }
+                    p = end;
+                    continue;
                 }
-                p = closing + 1;
+            }
+
+            // Backslash escape
+            if c == b'\\' && c1 != 0 {
+                p += 1;
+                let n = char_len(s, p);
+                self.append(&s[p..p + n]);
+                p += n;
                 continue;
             }
-        }
 
-        // HTML entities
-        if c == b'&' {
-            if let Some((entity, text)) = ENTITIES.iter().find(|(e, _)| has_prefix(s, p, e)) {
-                out.append(text);
-                p += entity.len();
+            // Image: ![alt](url)
+            if c == b'!' && c1 == b'[' {
+                let alt_end = find_label_end(s, p + 2);
+                let url_end = match alt_end {
+                    Some(a) if at(s, a + 1) == b'(' => find_dest_end(s, a + 2),
+                    _ => None,
+                };
+                if let (Some(alt_end), Some(url_end)) = (alt_end, url_end) {
+                    let url = dest_url(&s[alt_end + 2..url_end]);
+                    self.append_image(&s[p + 2..alt_end], &url, doc_dir, FIT_IMAGE_MAX_WIDTH);
+                    p = url_end + 1;
+                    continue;
+                }
+            }
+
+            // Link: [label](url); the label may hold a picture (a badge)
+            if c == b'[' {
+                let label_end = find_label_end(s, p + 1);
+                let url_end = match label_end {
+                    Some(l) if at(s, l + 1) == b'(' => find_dest_end(s, l + 2),
+                    _ => None,
+                };
+                if let (Some(label_end), Some(url_end)) = (label_end, url_end) {
+                    let url = dest_url(&s[label_end + 2..url_end]);
+                    if label_end == p + 1 {
+                        self.append_link(&url, &url);
+                    } else {
+                        let start = self.offset();
+                        self.append_inline(&s[p + 1..label_end], doc_dir);
+                        self.tag_from(start, "md_link");
+                        self.link_from(start, &url);
+                    }
+                    p = url_end + 1;
+                    continue;
+                }
+            }
+
+            // Inline code: `code` or ``code``
+            if c == b'`' {
+                let bcount = if c1 == b'`' { 2 } else { 1 };
+                let code_start = p + bcount;
+                let code_end = if bcount == 2 { find(s, code_start, b"``") } else { find_byte(s, code_start, b'`') };
+                if let Some(code_end) = code_end {
+                    let start = self.offset();
+                    self.append(&s[code_start..code_end]);
+                    self.tag_from(start, "md_inline_code");
+                    p = code_end + bcount;
+                    continue;
+                }
+            }
+
+            if let Some(end) = self.append_emphasis(s, p, doc_dir) {
+                p = end;
                 continue;
             }
-        }
 
-        // Plain text up to the next special character
-        let mut next = p;
-        while next < s.len() && !b"\\![`~*_<&$".contains(&s[next]) {
-            next += 1;
-        }
-        if next > p {
-            out.append(&s[p..next]);
-            p = next;
-        } else {
-            out.append(&s[p..p + 1]); // a special character starting nothing
-            p += 1;
+            // Autolink: <http://...> or <https://...>; <img>, <br>; other tags dropped
+            if c == b'<' {
+                if let Some(closing) = find_byte(s, p + 1, b'>') {
+                    if has_prefix(s, p + 1, b"http://")
+                        || has_prefix(s, p + 1, b"https://")
+                        || has_prefix(s, p + 1, b"mailto:")
+                    {
+                        let url = &s[p + 1..closing];
+                        self.append_link(url, url);
+                    } else if ascii_ncase_eq(s, p, b"<img")
+                        && (crate::glib::is_space(at(s, p + 4)) || at(s, p + 4) == b'/')
+                    {
+                        self.append_html_image(s, p, closing + 1 - p, doc_dir);
+                    } else if ascii_ncase_eq(s, p, b"<br>")
+                        || ascii_ncase_eq(s, p, b"<br/>")
+                        || ascii_ncase_eq(s, p, b"<br />")
+                    {
+                        self.append(b"\n");
+                    }
+                    p = closing + 1;
+                    continue;
+                }
+            }
+
+            // HTML entities
+            if c == b'&' {
+                if let Some((entity, text)) = ENTITIES.iter().find(|(e, _)| has_prefix(s, p, e)) {
+                    self.append(text);
+                    p += entity.len();
+                    continue;
+                }
+            }
+
+            // Plain text up to the next special character
+            let mut next = p;
+            while next < s.len() && !b"\\![`~*_<&$".contains(&s[next]) {
+                next += 1;
+            }
+            if next > p {
+                self.append(&s[p..next]);
+                p = next;
+            } else {
+                self.append(&s[p..p + 1]); // a special character starting nothing
+                p += 1;
+            }
         }
     }
 }
@@ -777,7 +788,7 @@ impl Parser<'_> {
         let mut line = i + 1;
         let mut c = 0;
         while c < code.len() {
-            out.with(|m| md_out_mark_source(m, line as i32));
+            out.with(|m| m.mark_source(line as i32));
             let len = match find_byte(&code, c, b'\n') {
                 Some(nl) => nl - c + 1,
                 None => code.len() - c,
@@ -787,7 +798,7 @@ impl Parser<'_> {
             line += 1;
         }
         out.tag_from(code_start, "md_code_block");
-        out.with(|m| md_out_add_code(m, code_start, Some(&code), Some(info)));
+        out.with(|m| m.add_code(code_start, Some(&code), Some(info)));
         out.tagged(b" \n", "md_code_pad");
         out.tagged(b"\n", "md_block_gap");
         j
@@ -826,7 +837,7 @@ impl Parser<'_> {
     fn append_heading(&mut self, text: &[u8], level: usize) {
         let tag = format!("md_h{level}");
         let start = self.out.offset();
-        append_inline(self.out, text, self.doc_dir);
+        self.out.append_inline(text, self.doc_dir);
         self.out.append(b"\n");
         self.out.tag_from(start, &tag);
         if level <= 2 {
@@ -848,14 +859,14 @@ impl Parser<'_> {
         if let Some(alert) = alert {
             self.alert_tag = Some(alert.tag);
             out.tagged("▌ ".as_bytes(), alert.tag);
-            out.with(|m| md_out_add_glyph(m, Some(alert.glyph.as_bytes()), Some(alert.tag.as_bytes())));
+            out.with(|m| m.add_glyph(Some(alert.glyph.as_bytes()), Some(alert.tag.as_bytes())));
             let mut title = alert.title.to_vec();
             title.push(b'\n');
             out.tagged(&title, alert.tag);
         } else {
             // An alert's text keeps the normal colour: only the bar is coloured
             out.tagged("▌ ".as_bytes(), self.alert_tag.unwrap_or("md_quote_bar"));
-            append_inline(out, q_text, self.doc_dir);
+            out.append_inline(q_text, self.doc_dir);
             out.append(b"\n");
         }
         out.tag_from(start, "md_quote");
@@ -879,9 +890,9 @@ impl Parser<'_> {
         let max_cols = rows.iter().map(|r| r.len() as u32).max().unwrap_or(0);
         if max_cols == 0 {
         } else if self.widget_tables {
-            self.out.with(|m| md_out_add_table(m, rows, aligns, max_cols));
+            self.out.with(|m| m.add_table(rows, aligns, max_cols));
         } else {
-            self.out.with(|m| markdown_table_append_text(m, &mut rows, max_cols));
+            self.out.with(|m| m.append_table_text(&mut rows, max_cols));
         }
         i - 1
     }
@@ -893,7 +904,7 @@ impl Parser<'_> {
         let start = out.offset();
         out.tagged(marker, marker_tag);
         let item_text = gather_item_text(&self.lines, i, text);
-        append_inline(out, &item_text, self.doc_dir);
+        out.append_inline(&item_text, self.doc_dir);
         out.tag_from(start, line_tag);
         out.append(b"\n");
         self.prev_was_empty = false;
@@ -957,7 +968,7 @@ impl Parser<'_> {
             out.tagged(bullet.as_bytes(), "md_list_disc");
             out.append(b"\t");
             let item_text = gather_item_text(&self.lines, i, &item[2..]);
-            append_inline(out, &item_text, self.doc_dir);
+            out.append_inline(&item_text, self.doc_dir);
             out.tag_from(start, &line_tag);
             out.append(b"\n");
             self.prev_was_empty = false;
@@ -989,7 +1000,7 @@ impl Parser<'_> {
             let line_tag =
                 format!("md_li_p_{}_d{}", if self.last_li_is_ordered { "ol" } else { "ul" }, self.last_li_level);
             let start = self.out.offset();
-            append_inline(self.out, item, self.doc_dir);
+            self.out.append_inline(item, self.doc_dir);
             self.out.tag_from(start, &line_tag);
             self.out.append(b"\n");
             self.prev_was_empty = false;
@@ -1018,7 +1029,7 @@ impl Parser<'_> {
             para.push(if hard { b'\n' } else { b' ' });
             j += 1;
         }
-        append_inline(self.out, &para, self.doc_dir);
+        self.out.append_inline(&para, self.doc_dir);
         // A display formula at the end already ended the line
         if self.out.last_byte() != Some(b'\n') {
             self.out.append(b"\n");
@@ -1080,7 +1091,7 @@ pub fn markdown_parse(
 
     let mut i = 0usize;
     while i < num_lines {
-        out.with(|m| md_out_mark_source(m, i as i32));
+        out.with(|m| m.mark_source(i as i32));
         let line = ps.lines[i];
         let trim = skip_spaces(line);
 
