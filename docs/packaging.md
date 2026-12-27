@@ -47,7 +47,9 @@ makepkg -si
 - WebKitGTK is used by the module `/usr/lib/lookinfiles/lookinfiles-webkit.so`
   (`make install` puts it there), opened at the first browser tab: without
   WebKitGTK installed the program still starts, browser tabs say they cannot
-  load it. Every package must ship that file.
+  load it. Every package must ship that file, but the AppImage: WebKitGTK
+  starts programs of the system's own folder, which must be of its exact
+  version, so the AppImage has no browser tabs and says so.
 - **Optional**: the OpenSSH client (`ssh`, with its `sftp` subsystem on
   the remote side) for remote machines; `sshfs` is no longer used.
 

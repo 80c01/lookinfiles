@@ -20,17 +20,22 @@ VERSION=$(sh "${ROOT_DIR}/tools/version.sh")
 # Allow AppImages to run in CI / containers without FUSE
 export APPIMAGE_EXTRACT_AND_RUN=1
 
+# No browser tabs: WebKitGTK starts programs of its own from the folder of the
+# system it was built on, and they must be of the very same version, or the
+# page stays empty (without them, WebKitGTK ends the program)
+OPTIONS=(PREFIX=/usr HAVE_WEBKIT=no VERSION="${VERSION}")
+
 echo "==> Building LookinFiles v${VERSION}..."
 cd "${ROOT_DIR}"
-make -j"$(nproc 2>/dev/null || echo 2)" PREFIX=/usr VERSION="${VERSION}"
+make -j"$(nproc 2>/dev/null || echo 2)" "${OPTIONS[@]}"
 
 echo "==> Installing into AppDir: ${APP_DIR}..."
 rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}"
-make install DESTDIR="${APP_DIR}" PREFIX=/usr VERSION="${VERSION}"
+make install DESTDIR="${APP_DIR}" "${OPTIONS[@]}"
 
 "${ROOT_DIR}/packaging/split_debug.sh" "${OUTPUT_DIR}/LookinFiles-${VERSION}-x86_64.debug.tar.gz" \
-    "${APP_DIR}/usr/bin/lookinfiles" $(find "${APP_DIR}/usr/lib/lookinfiles" -name '*.so' 2>/dev/null)
+    "${APP_DIR}/usr/bin/lookinfiles"
 
 # The languages and colour schemes of GtkSourceView, which linuxdeploy does
 # not know (found through XDG_DATA_DIRS, set by its GTK plugin)
@@ -120,18 +125,11 @@ else
     ICON_ARG=(--icon-file "${APP_DIR}/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg")
 fi
 
-# Modules opened at run time (the WebKit engine): bundle their libraries too
-MODULE_ARG=()
-for module in "${APP_DIR}"/usr/lib/lookinfiles/*.so; do
-    [ -f "${module}" ] && MODULE_ARG+=(--deploy-deps-only "${module}")
-done
-
 PATH="${TOOLS_DIR}:${PATH}" "${LINUXDEPLOY}" \
     --appdir "${APP_DIR}" \
     --desktop-file "${APP_DIR}/usr/share/applications/${APP_ID}.desktop" \
     "${ICON_ARG[@]}" \
     --plugin gtk \
-    "${MODULE_ARG[@]}" \
     --output appimage
 
 echo "==> AppImage created successfully: ${LDAI_OUTPUT}"

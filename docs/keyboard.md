@@ -396,7 +396,7 @@ menu).
 ### Browser tabs
 
 Web pages shown in tabs of the preview panel (built with WebKitGTK 6.0, or
-Microsoft WebView2 on Windows);
+Microsoft WebView2 on Windows; not in the AppImage);
 a tab moves like an editor tab (dragged to another pane or a split,
 `Ctrl+Alt+Arrow`, its menu).
 `Ctrl+Shift+B` opens an empty one; links of the **Help** tab, web bookmarks
