@@ -111,30 +111,26 @@ fn no_file() {
     connect_changed(plain, &glib::Object::new::<glib::Object>());
 }
 
-/// The media files made (once), false without GStreamer or its plugins
+/// The media files made (once), false without the plugins of GStreamer
+#[cfg(have_gstreamer)]
 fn media_ready() -> bool {
-    #[cfg(have_gstreamer)]
-    {
-        use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
-        if DIR.with_borrow(|d| d.is_some()) {
-            return true;
-        }
-        if !media_test_init() {
+    use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
+    if DIR.with_borrow(|d| d.is_some()) {
+        return true;
+    }
+    if !media_test_init() {
+        return false;
+    }
+    let dir = crate::support::tmp_dir("test-media-player-XXXXXX").to_str().unwrap().to_string();
+    DIR.set(Some(dir.clone()));
+    for k in [MediaTestKind::Movie, MediaTestKind::Clip, MediaTestKind::Tone, MediaTestKind::Beep] {
+        if media_test_make(&dir, k).is_none() {
             return false;
         }
-        let dir = crate::support::tmp_dir("test-media-player-XXXXXX").to_str().unwrap().to_string();
-        DIR.set(Some(dir.clone()));
-        for k in [MediaTestKind::Movie, MediaTestKind::Clip, MediaTestKind::Tone, MediaTestKind::Beep] {
-            if media_test_make(&dir, k).is_none() {
-                return false;
-            }
-        }
-        // (the C ignored a failure here)
-        let _ = std::fs::write(format!("{dir}/notes.mkv"), "These are notes, not a video.\n");
-        true
     }
-    #[cfg(not(have_gstreamer))]
-    false
+    // (the C ignored a failure here)
+    let _ = std::fs::write(format!("{dir}/notes.mkv"), "These are notes, not a video.\n");
+    true
 }
 
 #[cfg(have_gstreamer)]
@@ -236,12 +232,14 @@ fn tracks() {
     if no_display() {
         return;
     }
-    if !media_ready() {
-        skip("no GStreamer or no plugins to make the media files");
-        return;
-    }
+    #[cfg(not(have_gstreamer))]
+    skip("no GStreamer");
     #[cfg(have_gstreamer)]
     {
+        if !media_ready() {
+            skip("no plugins to make the media files");
+            return;
+        }
         use played::*;
         let watcher = glib::Object::new::<glib::Object>();
         CHANGED.set(0);
@@ -367,12 +365,14 @@ fn cues() {
     if no_display() {
         return;
     }
-    if !media_ready() {
-        skip("no GStreamer or no plugins to make the media files");
-        return;
-    }
+    #[cfg(not(have_gstreamer))]
+    skip("no GStreamer");
     #[cfg(have_gstreamer)]
     {
+        if !media_ready() {
+            skip("no plugins to make the media files");
+            return;
+        }
         use gtk4::prelude::*;
         use played::*;
         let dir = path("gap");
@@ -449,12 +449,14 @@ fn switch() {
     if no_display() {
         return;
     }
-    if !media_ready() {
-        skip("no GStreamer or no plugins to make the media files");
-        return;
-    }
+    #[cfg(not(have_gstreamer))]
+    skip("no GStreamer");
     #[cfg(have_gstreamer)]
     {
+        if !media_ready() {
+            skip("no plugins to make the media files");
+            return;
+        }
         use gtk4::prelude::*;
         use played::*;
         let stream = open_new("movie.mkv");
@@ -514,12 +516,14 @@ fn files() {
     if no_display() {
         return;
     }
-    if !media_ready() {
-        skip("no GStreamer or no plugins to make the media files");
-        return;
-    }
+    #[cfg(not(have_gstreamer))]
+    skip("no GStreamer");
     #[cfg(have_gstreamer)]
     {
+        if !media_ready() {
+            skip("no plugins to make the media files");
+            return;
+        }
         use played::*;
         // Pixel aspect ratio 2:1: shown twice as wide
         let s = &open_new("clip.mkv");
