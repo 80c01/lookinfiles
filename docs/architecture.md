@@ -2070,7 +2070,11 @@ Layers, from bottom to top
   `web_engine_available()` does, menus ask often), opens it at the first web
   view and calls its `WebEngineOps` table (`web_engine_module.h`, with an ABI
   number); a module that cannot be opened gives a label instead of a view and
-  a line on stderr. Built with no engine, `web_engine_available()` is FALSE.
+  a line on stderr. Built with no engine, `web_engine_available()` is FALSE
+  and the views are labels too.
+- `web_sandbox` — tries the sandbox of WebKitGTK (`bwrap`) before the first
+  web view: where the system refuses it, WebKit would end the whole program;
+  the view is a label instead.
 - `web_engine_webkit` — the WebKitGTK implementation, built as the module
   (`make` puts it in `build/`, `make install` in `$(PREFIX)/lib/lookinfiles`;
   not part of the program's objects): print, file chooser and fullscreen

@@ -348,6 +348,10 @@ impl BrowserTab {
     fn go_to_address(&self) {
         let Some(uri) = web_address_to_uri(self.entry.text().as_bytes()) else { return };
         let Some(view) = self.view() else { return };
+        if !web_view_available() {
+            launch_external(&self.app.frame.window, &uri);
+            return;
+        }
         view.load(&cstring(&uri));
         self.focus_view();
     }
@@ -592,17 +596,27 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
     (bt, page)
 }
 
-/// No engine: an address goes to the default browser, an empty tab says why
-fn open_without_engine(app: App, uri: Option<&[u8]>) {
+/// No engine: an address goes to the default browser; an empty tab opens
+/// all the same, the reason in place of the page (on Windows: a notice).
+/// True when there is nothing left to do
+fn opened_without_engine(app: App, uri: Option<&[u8]>) -> bool {
+    if web_view_available() {
+        return false;
+    }
     if let Some(uri) = uri {
         launch_external(&app.frame.window, uri);
-        return;
+        return true;
     }
     #[cfg(windows)]
-    let why = tr("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program");
-    #[cfg(not(windows))]
-    let why = tr("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)");
-    notice(app, Some(why.as_bytes()), false);
+    notice(
+        app,
+        Some(
+            tr("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program")
+                .as_bytes(),
+        ),
+        false,
+    );
+    cfg!(windows)
 }
 
 impl BrowserTab {
@@ -618,11 +632,7 @@ impl BrowserTab {
 /// Open uri in a new browser tab, shown with the focus in the page (None:
 /// an empty tab, the focus in the address bar)
 pub fn browser_open(app: App, uri: Option<&[u8]>) {
-    if !web_view_available() {
-        open_without_engine(app, uri);
-        return;
-    }
-    if !app.frame.notebook.is_set() {
+    if opened_without_engine(app, uri) || !app.frame.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, None);
@@ -635,11 +645,7 @@ pub fn browser_open(app: App, uri: Option<&[u8]>) {
 
 /// An empty browser tab, last page of nb (None: the preview notebook)
 pub fn browser_new_tab_in(app: App, nb: Option<&gtk4::Notebook>) {
-    if !web_view_available() {
-        open_without_engine(app, None);
-        return;
-    }
-    if !app.frame.notebook.is_set() {
+    if opened_without_engine(app, None) || !app.frame.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, None);

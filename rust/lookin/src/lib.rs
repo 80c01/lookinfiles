@@ -428,6 +428,8 @@ pub mod preview {
     pub mod web_address;
     pub mod web_engine;
     pub mod web_keys;
+    #[cfg(unix)]
+    pub mod web_sandbox;
     pub mod web_view;
 }
 

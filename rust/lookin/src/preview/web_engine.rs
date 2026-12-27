@@ -20,6 +20,7 @@ mod engine {
     use crate::core::module_path;
     use crate::core::profile::{done, start as profile_start};
     use crate::glib::Gboolean;
+    use crate::preview::web_sandbox;
     use gtk4::ffi::GtkWidget;
     use gtk4::glib::ffi as glib;
     use std::cell::Cell;
@@ -30,6 +31,9 @@ mod engine {
     /// WEB_ENGINE_MODULE_ABI, _FILE, _SYMBOL (web_engine_module.h)
     const MODULE_ABI: c_uint = 1;
     const MODULE_FILE: &CStr = c"lookinfiles-webkit.so";
+    /// A function of WebKitGTK, found through the module linked to it (not
+    /// through the tests' stand-ins)
+    const WEBKIT_SYMBOL: &CStr = c"webkit_web_view_new";
     const MODULE_SYMBOL: &CStr = c"web_engine_module_ops";
     /// The Makefile's MODULEDIR, given to cargo as LOOKIN_MODULEDIR (the C
     /// default otherwise)
@@ -70,6 +74,7 @@ mod engine {
     struct State {
         ops: Cell<*const WebEngineOps>, // the module's table, once opened
         open_failed: Cell<bool>,
+        no_sandbox: Cell<bool>,         // why it failed: WebKit's sandbox is refused
         module_file: Cell<*mut c_char>, // found by web_engine_available()
         module_searched: Cell<bool>,
     }
@@ -77,6 +82,7 @@ mod engine {
         static STATE: State = const { State {
             ops: Cell::new(std::ptr::null()),
             open_failed: Cell::new(false),
+            no_sandbox: Cell::new(false),
             module_file: Cell::new(null_mut()),
             module_searched: Cell::new(false),
         } };
@@ -113,12 +119,21 @@ mod engine {
         let start = profile_start();
         let module = if path.is_null() { null_mut() } else { g_module_open(path, BIND_LAZY_LOCAL) };
         let mut symbol: *mut c_void = null_mut();
-        if module.is_null()
+        let mut refusal = None;
+        if !module.is_null() && g_module_symbol(module, WEBKIT_SYMBOL.as_ptr(), &mut symbol) != 0 {
+            refusal = web_sandbox::refusal(Path::new(web_sandbox::BWRAP));
+        }
+        if refusal.is_some()
+            || module.is_null()
             || g_module_symbol(module, MODULE_SYMBOL.as_ptr(), &mut symbol) == 0
             || symbol.is_null()
             || (*symbol.cast::<WebEngineOps>()).abi != MODULE_ABI
         {
-            let why = if path.is_null() {
+            STATE.with(|s| s.no_sandbox.set(refusal.is_some()));
+            let refusal = refusal.map(|r| crate::glib::cstring(format!("no sandbox for WebKit: {r}").as_bytes()));
+            let why = if let Some(refusal) = &refusal {
+                refusal.as_ptr()
+            } else if path.is_null() {
                 c"not found (make builds it next to the program)".as_ptr()
             } else if module.is_null() {
                 g_module_error()
@@ -132,8 +147,8 @@ mod engine {
                 if path.is_null() { MODULE_FILE.as_ptr() } else { path },
                 why,
             );
-            if !module.is_null() {
-                g_module_close(module);
+            if !module.is_null() && refusal.is_none() {
+                g_module_close(module); // (WebKit cannot be unloaded: left there)
             }
             STATE.with(|s| s.open_failed.set(true));
             return None;
@@ -148,6 +163,11 @@ mod engine {
         ops()
     }
 
+    /// The sandbox of WebKit was tried and refused
+    pub fn no_sandbox() -> bool {
+        STATE.with(|s| s.no_sandbox.get())
+    }
+
     pub fn available() -> bool {
         // SAFETY: find_module reads paths only
         !STATE.with(|s| s.open_failed.get()) && (ops().is_some() || unsafe { !find_module().is_null() })
@@ -157,7 +177,7 @@ mod engine {
 #[cfg(have_webkit)]
 use engine::ops;
 
-/// No engine: browser.rs checks web_engine_available() before anything else
+/// No engine: the views are labels
 #[cfg(not(have_webkit))]
 fn ops() -> Option<&'static NoOps> {
     None
@@ -178,6 +198,19 @@ struct NoOps {
     title: unsafe extern "C" fn(*mut GtkWidget) -> *const c_char,
 }
 
+/// What the label in place of a web view tells
+fn web_engine_problem() -> String {
+    use crate::gettext::tr;
+    #[cfg(have_webkit)]
+    return if engine::no_sandbox() {
+        tr("Browser tabs cannot be used: this system refuses the sandbox of WebKitGTK (see the terminal output)")
+    } else {
+        tr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)")
+    };
+    #[cfg(not(have_webkit))]
+    return tr("Browser tabs need WebKitGTK 6.0, which this build does not have (the AppImage never has it: use another package)");
+}
+
 #[no_mangle]
 pub extern "C" fn web_engine_available() -> Gboolean {
     #[cfg(have_webkit)]
@@ -195,23 +228,14 @@ pub unsafe extern "C" fn web_engine_new(
     data: *mut c_void,
 ) -> *mut GtkWidget {
     #[cfg(have_webkit)]
-    {
-        match engine::engine_ops() {
-            Some(o) => (o.new_view)(related, callbacks, data),
-            None => {
-                use crate::gettext::tr;
-                let text = tr("Browser tabs could not load WebKitGTK 6.0 (see the terminal output)");
-                let label = gtk4::ffi::gtk_label_new(crate::glib::cstring(text.as_bytes()).as_ptr());
-                gtk4::ffi::gtk_label_set_wrap(label.cast(), 1);
-                label
-            }
-        }
+    if let Some(o) = engine::engine_ops() {
+        return (o.new_view)(related, callbacks, data);
     }
-    #[cfg(not(have_webkit))]
-    {
-        let _ = (related, callbacks, data);
-        gtk4::ffi::gtk_drawing_area_new()
-    }
+    let _ = (related, callbacks, data);
+    let text = crate::glib::cstring(web_engine_problem().as_bytes());
+    let label = gtk4::ffi::gtk_label_new(text.as_ptr());
+    gtk4::ffi::gtk_label_set_wrap(label.cast(), 1);
+    label
 }
 
 // The other calls get views made by web_engine_new(): web views when the

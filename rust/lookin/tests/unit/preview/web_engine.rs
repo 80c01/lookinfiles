@@ -328,7 +328,7 @@ fn none() {
     assert!(web_engine_available() == 0);
     let view = new_view(null_mut(), c"data");
     // SAFETY: a GType getter
-    assert!(is_a(view, unsafe { g::gtk_drawing_area_get_type() }));
+    assert!(is_a(view, unsafe { g::gtk_label_get_type() }));
     // SAFETY: a live widget
     unsafe {
         web_engine_load(view, c"https://example.org/".as_ptr());

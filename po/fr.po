@@ -12300,10 +12300,19 @@ msgstr ""
 
 #: src/preview/browser.c:507
 msgid ""
-"Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)"
+"Browser tabs need WebKitGTK 6.0, which this build does not have (the "
+"AppImage never has it: use another package)"
 msgstr ""
-"Les onglets navigateur demandent WebKitGTK 6.0 (installez libwebkitgtk-6.0-"
-"dev et recompilez)"
+"Les onglets navigateur demandent WebKitGTK 6.0, absent de cette version du "
+"programme (l’AppImage ne l’a jamais : utilisez un autre paquet)"
+
+#: rust/lookin/src/preview/web_engine.rs
+msgid ""
+"Browser tabs cannot be used: this system refuses the sandbox of WebKitGTK "
+"(see the terminal output)"
+msgstr ""
+"Les onglets navigateur sont inutilisables : ce système refuse le bac à "
+"sable de WebKitGTK (voir la sortie du terminal)"
 
 #: src/preview/diff_tab.c:99
 #, c-format

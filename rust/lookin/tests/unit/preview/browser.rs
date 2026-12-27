@@ -639,20 +639,30 @@ fn workspaces() {
     teardown(f);
 }
 
-/// No engine: an address to the default application, an empty tab a notice
+/// No engine: an address to the default application, an empty tab says why
 fn no_engine_body() {
     let f = setup();
     let app = f.app;
     assert!(!browser_available());
+    assert!(!browser_close_shown(app));
     browser_open(app, Some(b"https://example.org/a"));
     browser_open(app, None);
     browser_new_tab_in(app, Some(&f.nb2));
     assert!(browser_open_in(app, b"https://example.org/a", &f.nb2).is_none());
-    assert!(!browser_close_shown(app));
-    const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";
-    expect(&format!("[launch https://example.org/a][notice {WHY}][notice {WHY}]"));
-    assert_eq!(n_pages(&f.nb), 1);
-    assert_eq!(n_pages(&f.nb2), 1);
+    // The empty tabs opened all the same, the reason in place of the page
+    let calls = CALLS.take();
+    assert!(calls.starts_with("[launch https://example.org/a]"), "{calls}");
+    assert_eq!(n_pages(&f.nb), 2);
+    assert_eq!(n_pages(&f.nb2), 2);
+    // An address typed there goes to the default browser
+    let page = f.nb.nth_page(Some(1)).unwrap();
+    let entries = crate::support::gui::all_of::<Entry>(&page);
+    entries[0].set_text("https://example.org/b");
+    crate::support::gui::emit(&entries[0], "activate");
+    expect("[launch https://example.org/b]");
+    // Closed: the tab with the focus, the last one opened
+    assert!(browser_close_shown(app));
+    assert_eq!((n_pages(&f.nb), n_pages(&f.nb2)), (2, 1));
     teardown(f);
 }
 
