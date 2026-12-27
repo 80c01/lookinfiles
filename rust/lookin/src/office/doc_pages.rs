@@ -21,6 +21,8 @@ use gtk4::prelude::*;
 
 const PX_PER_PT: f64 = 1.6; // pixels of a page per point at zoom 1 (A4: 952 px wide)
 const PIXEL_BUDGET: f64 = (48u32 << 20) as f64; // pixels of all the pages drawn
+/// The largest text of Word, in points: a damaged file can ask for more
+const MAX_SIZE_PT: f64 = 1638.0;
 const DEFAULT_FAMILY: &str = "serif";
 const TAB_STEP_PT: f64 = 36.0; // default tab stops: 1.27 cm
 const CELL_PAD_X_PT: f64 = 5.4; // cell margins of Word: 0.19 cm
@@ -178,7 +180,7 @@ impl Pager<'_> {
         let mut fd = pango::FontDescription::new();
         let f = non_empty(family).or(non_empty(self.default_font.as_deref())).unwrap_or(DEFAULT_FAMILY.as_bytes());
         fd.set_family(&String::from_utf8_lossy(glib::until_nul(f)));
-        fd.set_absolute_size(cmax(size_pt * self.scale, 1.0) * PANGO_SCALE);
+        fd.set_absolute_size(cmax(size_pt.min(MAX_SIZE_PT) * self.scale, 1.0) * PANGO_SCALE);
         fd
     }
 
@@ -190,7 +192,7 @@ impl Pager<'_> {
         if end == start {
             return;
         }
-        let mut size = if r.size > 0.0 { r.size } else { self.default_size };
+        let mut size = if r.size > 0.0 { r.size } else { self.default_size }.min(MAX_SIZE_PT);
         if r.vert != 0 {
             let rise = size * if r.vert > 0 { 0.33 } else { -0.12 } * self.scale * PANGO_SCALE;
             add_attr(attrs, pango::AttrInt::new_rise(rise as i32), start, end);
@@ -301,7 +303,8 @@ fn line_metrics(it: &mut pango::LayoutIter) -> (f64, f64, f64) {
     let (_, logical) = it.line_extents();
     let own = it.line_readonly().map_or(logical, |l| l.extents().1);
     let origin = (logical.x() - own.x()) as f64 / PANGO_SCALE;
-    let baseline = (it.baseline() - logical.y()) as f64 / PANGO_SCALE;
+    // (both wrap in Pango when a paragraph is very high: not their difference)
+    let baseline = it.baseline().wrapping_sub(logical.y()) as f64 / PANGO_SCALE;
     (origin, baseline, logical.height() as f64 / PANGO_SCALE)
 }
 

@@ -8,7 +8,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | | start | now | change |
 |---|---:|---:|---:|
 | unsafe | 20341 | 706 | -19635 |
-| raw_ptr | 38798 | 1247 | -37551 |
+| raw_ptr | 38798 | 1243 | -37555 |
 | extern_fn | 6957 | 184 | -6773 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -120,7 +120,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 
 ## Step 4: layer 1 (foundation): 95.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 163 modules of layer 1 (docs/architecture.md) since the end of step 3 (8497 then, 374 now). 146 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 163 modules of layer 1 (docs/architecture.md) since the end of step 3 (8497 then, 370 now). 146 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -162,7 +162,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 163 modules of lay
 | core/sftp_client.rs | 61 | 0 | 292 | 0 | safe |
 | core/sftp_proto.rs | 20 | 0 | 46 | 0 | safe |
 | core/ssh_askpass.rs | 18 | 4 | 122 | 6 | in progress |
-| core/ssh_lib.rs | 0 | 79 | 0 | 101 | in progress |
+| core/ssh_lib.rs | 0 | 79 | 0 | 97 | in progress |
 | core/ssh_session.rs | 60 | 0 | 235 | 0 | safe |
 | core/ssh_target.rs | 0 | 0 | 0 | 0 | safe |
 | core/sunburst_layout.rs | 3 | 0 | 8 | 0 | safe |

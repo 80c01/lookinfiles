@@ -20,6 +20,7 @@ pub const SUITE: Suite = Suite {
         ("thin_picture", thin_picture),
         ("link", link),
         ("limits", limits),
+        ("huge_text", huge_text),
         ("text_view", text_view),
     ],
     ..Suite::BASE
@@ -365,4 +366,16 @@ fn text_view() {
     let pages = pages_or_text(true, &page, &header, &body);
     assert!(pages.get().paged);
     assert!(!pages.text().contains("Body text"));
+}
+
+/// The size a damaged file gives its text: drawn no larger than Word can,
+/// else the heights of its lines go over the numbers of Pango
+fn huge_text() {
+    let pages = |size| {
+        let w = &mut new_writer(Some("DejaVu Serif"), 11.0);
+        text_run(w, &"word ".repeat(40), &DocRun { size, ..run_init() });
+        end_paragraph(w);
+        count(&page_init(), None, &finish_model(w), None)
+    };
+    assert_eq!(pages(32767.0), pages(1638.0));
 }
