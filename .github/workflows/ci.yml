@@ -6,8 +6,20 @@ on:
   pull_request:
 
 jobs:
+  # Twice: some code is built only with an optional library, some only without
   check:
+    name: check (${{ matrix.name }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: without libssh, GStreamer, gettext
+            packages: ''
+          - name: every library
+            packages: >-
+              libssh-dev gettext libgstreamer-plugins-base1.0-dev
+              gstreamer1.0-plugins-base gstreamer1.0-plugins-good
     steps:
       - uses: actions/checkout@v7
 
@@ -16,7 +28,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
-            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev git sshfs
+            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev git sshfs \
+            ${{ matrix.packages }}
 
       # Rust (docs/rust.md): the stable toolchain of the runner's rustup, and
       # the oldest version the code claims to support (rust-version of
@@ -32,7 +45,9 @@ jobs:
       - name: Build, unit tests and layering rules
         run: make -j"$(nproc)" check
 
+      # (it checks the code with and without every option: once is enough)
       - name: Build with the minimum Rust version
+        if: matrix.packages == ''
         run: sh tools/rust_msrv_check.sh
 
   crates:
