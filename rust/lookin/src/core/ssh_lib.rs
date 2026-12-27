@@ -169,12 +169,8 @@ extern "C" {
     fn ssh_channel_write(channel: Raw, data: *const c_void, len: u32) -> c_int;
     fn ssh_channel_send_eof(channel: Raw) -> c_int;
     fn ssh_channel_close(channel: Raw) -> c_int;
-    fn ssh_channel_get_exit_state(
-        channel: Raw,
-        code: *mut u32,
-        signal: *mut *mut c_char,
-        core_dumped: *mut c_int,
-    ) -> c_int;
+    // (ssh_channel_get_exit_state() replaces it, but only since libssh 0.11)
+    fn ssh_channel_get_exit_status(channel: Raw) -> c_int;
 }
 
 // ---------------------------------------------------------------------------
@@ -915,19 +911,14 @@ impl Channel {
         self.news().exit.get()
     }
 
-    /// exit(), asking libssh too: at the end of the channel
+    /// exit(), asking libssh too: at the end of the channel. It reads what
+    /// the server sent meanwhile: a signal goes to on_exit_signal()
     pub fn final_exit(&self) -> Option<c_int> {
         if self.exit().is_none() {
-            let (mut code, mut signal, mut core) = (0u32, null_mut(), 0);
-            // SAFETY: locations; the signal's name is ours
-            unsafe {
-                if ssh_channel_get_exit_state(self.raw(), &mut code, &mut signal, &mut core) == SSH_OK {
-                    if take_text(signal).is_some() {
-                        self.news().set_exit(128);
-                    } else if code != u32::MAX {
-                        self.news().set_exit(code as c_int);
-                    }
-                }
+            // SAFETY: a live channel; -1 when no status came
+            let code = unsafe { ssh_channel_get_exit_status(self.raw()) };
+            if code >= 0 {
+                self.news().set_exit(code);
             }
         }
         self.exit()
