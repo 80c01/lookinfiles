@@ -20,20 +20,35 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
-            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev libgstreamer-plugins-base1.0-dev
+            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev libgstreamer-plugins-base1.0-dev gettext
 
       # Rust (docs/rust.md): the stable toolchain of the runner's rustup
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
 
       - name: Build .deb
-        run: ./packaging/debian/build_deb.sh artifacts/
+        run: |
+          ./packaging/debian/build_deb.sh artifacts/
+          dpkg-deb -I artifacts/*.deb
+          dpkg-deb -c artifacts/*.deb | grep fr/LC_MESSAGES/lookinfiles.mo
+
+      # On a bare system, with what the package depends on and no more: every
+      # library of the program must be there
+      - name: Install the .deb
+        run: |
+          docker run --rm -v "$PWD/artifacts:/artifacts:ro" ubuntu:24.04 sh -ec '
+            apt-get update -q
+            apt-get install -y -q --no-install-recommends /artifacts/*.deb
+            ldd /usr/bin/lookinfiles > /tmp/libraries
+            ! grep "not found" /tmp/libraries'
 
       - name: Upload Debian package
         uses: actions/upload-artifact@v7
         with:
           name: debian-package
-          path: artifacts/*.deb
+          path: |
+            artifacts/*.deb
+            artifacts/*.debug.tar.gz
 
   arch:
     name: Arch Linux (.pkg.tar.zst)
@@ -121,7 +136,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev \
             libvte-2.91-gtk4-dev libgtksourceview-5-dev libpoppler-glib-dev \
-            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev curl file appstream
+            libsqlite3-dev libarchive-dev libzstd-dev libwebp-dev libwebkitgtk-6.0-dev gettext curl file appstream
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
       # Rust (docs/rust.md): the stable toolchain of the runner's rustup
@@ -129,13 +144,18 @@ jobs:
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
 
       - name: Build AppImage
-        run: ./packaging/appimage/build_appimage.sh artifacts/
+        run: |
+          ./packaging/appimage/build_appimage.sh artifacts/
+          test -f build/AppDir/usr/share/locale/fr/LC_MESSAGES/lookinfiles.mo
+          test -f build/AppDir/usr/share/gtksourceview-5/language-specs/python3.lang
 
       - name: Upload AppImage
         uses: actions/upload-artifact@v7
         with:
           name: appimage
-          path: artifacts/*.AppImage
+          path: |
+            artifacts/*.AppImage
+            artifacts/*.debug.tar.gz
 
   windows:
     name: Windows (.zip, .exe)
@@ -182,7 +202,7 @@ jobs:
         shell: msys2 {0}
         run: |
           ./packaging/windows/build_windows_exe.sh artifacts/
-          cp build/lookinfiles-*-windows-x86_64.zip artifacts/
+          cp build/lookinfiles-*-windows-x86_64.zip build/lookinfiles-*-windows-x86_64.debug.tar.gz artifacts/
           unzip -l artifacts/lookinfiles-*-windows-x86_64.zip | grep WebView2Loader.dll
           unzip -l artifacts/lookinfiles-*-windows-x86_64.zip | grep lookinfiles-relay.exe
           unzip -l artifacts/lookinfiles-*-windows-x86_64.zip | grep 'libssh.*\.dll'
@@ -194,6 +214,7 @@ jobs:
           path: |
             artifacts/*.zip
             artifacts/*.exe
+            artifacts/*.debug.tar.gz
 
   release:
     name: Create GitHub Release

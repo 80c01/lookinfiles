@@ -36,7 +36,7 @@ BuildRequires:  pkgconfig(gstreamer-tag-1.0)
 Recommends:     openssh-clients
 
 %description
-LookinFiles ("look in your files") is a keyboard-driven file explorer in C with
+LookinFiles ("look in your files") is a keyboard-driven file explorer with
 GTK 4, featuring a rich preview panel, text editors in Notepad, Emacs or Vim mode,
 embedded terminal panes, search in files, Git status, and workspaces.
 

@@ -107,6 +107,9 @@ LookinFiles supports both standard `dpkg-buildpackage` and a standalone script `
 ./packaging/debian/build_deb.sh
 # Creates build/lookinfiles_<version>-1_<arch>.deb
 ```
+Its dependencies come from `dpkg-shlibdeps`: the package installs on the
+release it was built on and later ones that have the same libraries (Ubuntu
+24.04 in the CI; its `libjpeg.so.8` is not in Debian).
 
 ### Standard Debian build (`dpkg-buildpackage`):
 ```bash
@@ -144,6 +147,16 @@ See `packaging/windows/README.md` for prerequisites and build commands
   - `libssh.dll` (libssh)
   - `libcrypto-3-x64.dll` (its OpenSSL crypto library in MSYS2 UCRT64)
   - `zlib1.dll` (zlib compression)
+
+---
+
+## Debug information
+
+The `.deb`, the AppImage and the Windows packages hold the programs without
+their debug information (about 200 MB each); `packaging/split_debug.sh` puts
+it in a `.debug.tar.gz` beside the package (Arch and Fedora make their own
+debug packages). To read a crash: extract it next to the program, then `gdb`
+finds it.
 
 ---
 

@@ -22,12 +22,22 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 
 echo "==> Building LookinFiles v${VERSION}..."
 cd "${ROOT_DIR}"
-make -j"$(nproc 2>/dev/null || echo 2)" VERSION="${VERSION}"
+make -j"$(nproc 2>/dev/null || echo 2)" PREFIX=/usr VERSION="${VERSION}"
 
 echo "==> Installing into AppDir: ${APP_DIR}..."
 rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}"
 make install DESTDIR="${APP_DIR}" PREFIX=/usr VERSION="${VERSION}"
+
+"${ROOT_DIR}/packaging/split_debug.sh" "${OUTPUT_DIR}/LookinFiles-${VERSION}-x86_64.debug.tar.gz" \
+    "${APP_DIR}/usr/bin/lookinfiles" $(find "${APP_DIR}/usr/lib/lookinfiles" -name '*.so' 2>/dev/null)
+
+# The languages and colour schemes of GtkSourceView, which linuxdeploy does
+# not know (found through XDG_DATA_DIRS, set by its GTK plugin)
+SOURCEVIEW_DATA="$(pkg-config --variable=prefix gtksourceview-5 2>/dev/null || true)/share/gtksourceview-5"
+if [ -d "${SOURCEVIEW_DATA}" ]; then
+    cp -r "${SOURCEVIEW_DATA}" "${APP_DIR}/usr/share/"
+fi
 
 # Ensure 256x256 PNG icon exists and place it at AppDir root (.DirIcon + AppID.png)
 ICON_PNG="${APP_DIR}/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"

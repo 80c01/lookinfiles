@@ -39,6 +39,8 @@ if [ -f "lookinfiles-relay.exe" ]; then
     cp "lookinfiles-relay.exe" "${STAGE_DIR}/lookinfiles-relay.exe"
 fi
 
+"${ROOT_DIR}/packaging/split_debug.sh" "${OUTPUT_DIR}/${DIST_NAME}.debug.tar.gz" "${STAGE_DIR}"/lookinfiles*.exe
+
 # Translations (make builds them in build/locale; src/core/i18n.c finds share/locale
 # next to the executable)
 if [ -d build/locale ]; then

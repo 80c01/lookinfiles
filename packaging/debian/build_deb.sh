@@ -18,7 +18,7 @@ esac
 
 echo "==> Building LookinFiles v${VERSION} (${ARCH})..."
 cd "${ROOT_DIR}"
-make -j"$(nproc 2>/dev/null || echo 2)" VERSION="${VERSION}"
+make -j"$(nproc 2>/dev/null || echo 2)" PREFIX=/usr VERSION="${VERSION}"
 
 PKG_DIR="${ROOT_DIR}/build/pkg-deb"
 rm -rf "${PKG_DIR}"
@@ -33,6 +33,30 @@ install -Dm644 "${ROOT_DIR}/LICENSE" "${PKG_DIR}/usr/share/doc/lookinfiles/copyr
 install -Dm644 "${SCRIPT_DIR}/changelog" "${PKG_DIR}/usr/share/doc/lookinfiles/changelog.Debian"
 gzip -9 -n "${PKG_DIR}/usr/share/doc/lookinfiles/changelog.Debian"
 
+mkdir -p "${OUTPUT_DIR}"
+OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+PROGRAM="${PKG_DIR}/usr/bin/lookinfiles"
+MODULES=()
+for module in "${PKG_DIR}"/usr/lib/lookinfiles/*.so; do
+    [ -f "${module}" ] && MODULES+=("${module}")
+done
+"${ROOT_DIR}/packaging/split_debug.sh" "${OUTPUT_DIR}/lookinfiles_${VERSION}-1_${ARCH}.debug.tar.gz" \
+    "${PROGRAM}" "${MODULES[@]}"
+
+# The packages of the libraries the program is linked to, without which it
+# does not start; those of the modules it opens when needed (the web engine)
+# are only recommended. dpkg-shlibdeps wants a debian/control beside it
+SHLIBS_DIR="${ROOT_DIR}/build/shlibdeps"
+rm -rf "${SHLIBS_DIR}"
+mkdir -p "${SHLIBS_DIR}/debian"
+printf 'Source: lookinfiles\n\nPackage: lookinfiles\nArchitecture: any\n' > "${SHLIBS_DIR}/debian/control"
+MODULE_ARGS=()
+[ ${#MODULES[@]} -gt 0 ] && MODULE_ARGS=(-dRecommends "${MODULES[@]}")
+SHLIBS=$(cd "${SHLIBS_DIR}" && dpkg-shlibdeps -O "${PROGRAM}" "${MODULE_ARGS[@]}")
+DEPENDS=$(printf '%s\n' "${SHLIBS}" | sed -n 's/^shlibs:Depends=//p')
+RECOMMENDS=$(printf '%s\n' "${SHLIBS}" | sed -n 's/^shlibs:Recommends=//p')
+[ -n "${DEPENDS}" ] || { echo "Error: dpkg-shlibdeps found no dependency" >&2; exit 1; }
+
 INSTALLED_SIZE=$(du -ks "${PKG_DIR}" | cut -f1)
 
 cat <<EOF > "${PKG_DIR}/DEBIAN/control"
@@ -43,15 +67,14 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: 80c01 <noreply@github.com>
-Depends: libgtk-4-1 (>= 4.12.0), libglib2.0-0 (>= 2.74.0), libc6 (>= 2.34)
-Recommends: openssh-client, libvte-2.91-gtk4-0, libgtksourceview-5-0, libpoppler-glib8, libsqlite3-0, libarchive13, libzstd1, libwebp7, libwebpdemux2, libwebkitgtk-6.0-4, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base
+Depends: ${DEPENDS}
+Recommends: openssh-client, gstreamer1.0-plugins-base${RECOMMENDS:+, ${RECOMMENDS}}
 Description: Fast, keyboard-driven GTK 4 file explorer
- LookinFiles ("look in your files") is a keyboard-driven file explorer in C with
+ LookinFiles ("look in your files") is a keyboard-driven file explorer with
  GTK 4, featuring a rich preview panel, text editors in Notepad, Emacs or Vim mode,
  embedded terminal panes, search in files, Git status, and workspaces.
 EOF
 
-mkdir -p "${OUTPUT_DIR}"
 DEB_FILE="${OUTPUT_DIR}/lookinfiles_${VERSION}-1_${ARCH}.deb"
 
 echo "==> Packaging .deb with dpkg-deb..."
