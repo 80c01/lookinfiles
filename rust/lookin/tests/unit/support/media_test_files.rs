@@ -54,9 +54,16 @@ fn media_test_run(desc: &str) -> bool {
 
 #[cfg(have_gstreamer)]
 fn media_test_srt(path: &Path, text: &str) {
-    let body =
+    let cues =
         format!("1\n00:00:00,000 --> 00:00:02,000\n{text} one\n\n2\n00:00:02,000 --> 00:00:04,000\n{text} two\n\n");
-    let _ = std::fs::write(path, body);
+    let _ = std::fs::write(path, media_test_srt_body(&cues));
+}
+
+/// The cues of a subtitle file, then empty lines: GStreamer 1.24 does not
+/// recognize a file under 129 bytes
+#[cfg(have_gstreamer)]
+pub fn media_test_srt_body(cues: &str) -> String {
+    cues.to_string() + &"\n".repeat(129)
 }
 
 /// A race inside playbin when a track changes on a loaded machine:

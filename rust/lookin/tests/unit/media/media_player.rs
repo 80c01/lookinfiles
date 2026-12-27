@@ -380,8 +380,10 @@ fn cues() {
         std::fs::copy(path("clip.mkv"), format!("{dir}/clip.mkv")).unwrap();
         std::fs::write(
             format!("{dir}/clip.srt"),
-            "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
+            crate::support::media_test_files::media_test_srt_body(
+                "1\n00:00:00,500 --> 00:00:01,000\n<i>Gap</i> one\n\n\
                         2\n00:00:02,000 --> 00:00:02,500\nTwo & more\n\n",
+            ),
         )
         .unwrap();
         let stream = open_new("gap/clip.mkv");
