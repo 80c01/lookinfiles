@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+<description><title-info><author><first-name>Ann</first-name><middle-name>B.</middle-name><last-name>Writer</last-name></author>
+<book-title>A Tale &amp; more</book-title><annotation><p>What it tells.</p></annotation>
+<coverpage><image l:href="#cover.png"/></coverpage>
+<translator><first-name>Translator</first-name></translator></title-info></description>
+<body><section><title><p>Chapter 1</p><p>The start</p></title><p>Once <emphasis>upon</emphasis> a <strong>time</strong>.</p>
+<section><title><p>Inside</p></title><poem><stanza><v>First line</v><v>Second line</v></stanza><text-author>A poet</text-author></poem></section>
+</section></body>
+<binary id="cover.png" content-type="image/png">iVBORw0KGgoAAAANSUhEUgAAADwAAABaCAIAAABrM6JiAAAAXElEQVR42u3OAQkAAAgDsAd7f4xlC0EYLMAy7TuRlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlr62se1fhwpcn8MAAAAASUVORK5CYII=</binary>
+</FictionBook>

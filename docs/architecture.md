@@ -564,7 +564,7 @@ Layers, from bottom to top
   - archives and documents: `archive_listing` (ZIP, tar, gzip, ar with
     GLib; every libarchive format with `HAVE_LIBARCHIVE`, else only named),
     `zip_xml` (XML parts of ZIP-based documents: `GMarkupParser`,
-    relationship targets, names without their prefix), `layered` (Photoshop, Krita, OpenRaster and iWork: the flattened picture, the
+    relationship targets, names without their prefix), `fb2` and `mobi` (FictionBook and Kindle e-books as HTML), `layered` (Photoshop, Krita, OpenRaster and iWork: the flattened picture, the
     layers), `comic` (comic books: the
     pictures of an archive as pages), `epub` (EPUB 2 / 3
     to HTML: metadata, cover, contents, first chapters), `rtf` (RTF to

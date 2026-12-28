@@ -348,7 +348,9 @@ pub mod office {
     pub mod docx;
     pub mod docx_styles;
     pub mod epub;
+    pub mod fb2;
     pub mod layered;
+    pub mod mobi;
     pub mod odf;
     pub mod odp_geometry;
     pub mod odp_reader;

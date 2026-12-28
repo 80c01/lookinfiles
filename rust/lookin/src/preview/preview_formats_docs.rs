@@ -29,7 +29,7 @@ use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
-use crate::office::{comic, docx, epub, layered, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::office::{comic, docx, epub, fb2, layered, mobi, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use crate::preview::track_view::track_view_append;
@@ -218,7 +218,15 @@ pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) 
 }
 
 pub(super) fn build_ebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let (html, _) = epub::epub_file_to_html(input.path_bytes(), MAX_TEXT)?;
+    let head = input.head;
+    let is = |ext: &[u8]| input.name.to_ascii_lowercase().ends_with(ext);
+    let html = if matches!(head.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd")) {
+        mobi::mobi_to_html(&get_contents(input.path_bytes())?, MAX_TEXT)?.0
+    } else if !head.starts_with(b"PK") || is(b".fbz") {
+        fb2::fb2_file_to_html(input.path_bytes(), MAX_TEXT)?
+    } else {
+        epub::epub_file_to_html(input.path_bytes(), MAX_TEXT)?.0
+    };
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
 }
 

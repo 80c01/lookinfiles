@@ -43,8 +43,6 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(0, b"%PDF-") || head_is_ps(head) || head_is_dvi_of(name, head) {
         return FileKind::Pdf; // PostScript and DVI are converted to PDF
     }
-    // ZIP: an office document or e-book if the name says so, or if its
-    // first entries (local file names are not compressed) show the parts
     // Weights of a model: GGUF, or the length of a JSON header, then it
     if h(0, b"GGUF") || (by_name == FileKind::Model && h(8, b"{")) {
         return FileKind::Model;
@@ -64,12 +62,17 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(0, b"8BPS\0\x01") || h(0, b"8BPS\0\x02") {
         return FileKind::Layered;
     }
+    if h(60, b"BOOKMOBI") || h(60, b"TEXtREAd") {
+        return FileKind::Ebook;
+    }
     // A comic book is an archive of pictures, known by its name
     if by_name == FileKind::Comic
         && (h(0, b"PK\x03\x04") || h(0, b"Rar!\x1A\x07") || h(0, b"7z\xBC\xAF\x27\x1C") || h(257, b"ustar"))
     {
         return FileKind::Comic;
     }
+    // ZIP: an office document or e-book if the name says so, or if its
+    // first entries (local file names are not compressed) show the parts
     if h(0, b"PK\x03\x04") || h(0, b"PK\x05\x06") {
         if matches!(by_name, FileKind::Document | FileKind::Spreadsheet | FileKind::Presentation | FileKind::Ebook) {
             return by_name;
@@ -490,6 +493,9 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
     }
     let text_kind = detect_text_format(name, head, start, by_name);
     // GPX and KML are XML, GeoJSON is JSON: known by their name
+    if by_name == FileKind::Ebook && has(head, start, b"<") {
+        return by_name; // FictionBook
+    }
     if by_name == FileKind::Track && (has(head, start, b"<") || has(head, start, b"{"))
         || by_name == FileKind::Har && has(head, start, b"{")
     {

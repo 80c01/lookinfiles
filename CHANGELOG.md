@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- FictionBook (`.fb2`) and Kindle (`.mobi`, `.azw`, `.azw3`) e-books are shown
+  as EPUB ones are; of a protected book, the title only.
 - Debian, RPM, Python and Android packages show their name, version, summary,
   dependencies and permissions above the list of their files.
 - Recordings of a browser's network (`.har`) are previewed as a table of the

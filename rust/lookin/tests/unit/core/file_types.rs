@@ -209,6 +209,10 @@ fn detect_binary() {
     assert_eq!(detect("a.pages", b"PK\x03\x04"), FileKind::Iwork);
     assert_eq!(detect("a.key", b"PK\x03\x04 Index/Document.iwa"), FileKind::Iwork);
     assert_eq!(detect("site.har", b"{\"log\": {}}"), FileKind::Har);
+    assert_eq!(detect("a.fb2", b"<?xml version=\"1.0\"?><FictionBook>"), FileKind::Ebook);
+    let mut palm = vec![0u8; 80];
+    palm[60..68].copy_from_slice(b"BOOKMOBI");
+    assert_eq!(detect("a.bin", &palm), FileKind::Ebook);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;
