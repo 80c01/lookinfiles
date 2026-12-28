@@ -136,6 +136,7 @@ fn detect_magic() {
     assert_eq!(from_name("a.ps"), FileKind::Pdf);
     assert_eq!(from_name("a.DVI"), FileKind::Pdf);
     assert_eq!(from_name("a.djvu"), FileKind::Pdf);
+    assert_eq!(detect("a.gv", b"// states\ndigraph { a -> b }"), FileKind::Graphviz);
     assert_eq!(detect("scan", b"AT&TFORM\0\0\0\x20DJVM"), FileKind::Pdf);
     assert_eq!(detect("song", b"ID3\x04\0\0\0\0"), FileKind::Audio);
     assert_eq!(detect("song", b"fLaC\0\0\0\x22"), FileKind::Audio);

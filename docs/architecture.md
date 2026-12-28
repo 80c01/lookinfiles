@@ -560,6 +560,7 @@ Layers, from bottom to top
     `metafile` (Windows drawings, EMF and WMF, as SVG; `metafile_canvas` draws),
     `chart_svg` (charts of Office documents, as SVG), `sheet_charts` (those of
     a workbook, below its tables),
+    `graphviz` (diagrams drawn by `dot`, for `.gv` files and Markdown blocks),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

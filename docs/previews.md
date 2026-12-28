@@ -328,7 +328,7 @@ every common format to L3 and never leave one below L1.
 | Format | Level | Module |
 |--------|-------|--------|
 | Text and source code (syntax colours, line numbers, git bars, column line; UTF-16 / Windows-1252 detected; large files load on scroll) | L3 | `viewer`, `text_style`, `text_encoding`, `text_chunks` |
-| Markdown (TeX formulas rendered; Mermaid / Graphviz blocks labelled as source) | L3 | `markdown`, `tex_math`, `math_paintable` |
+| Markdown (TeX formulas rendered; Mermaid blocks labelled as source) | L3 | `markdown`, `tex_math`, `math_paintable` |
 | HTML | L3 | `html` |
 | Org | L3 | `orgmode` |
 | Images: zoom, EXIF details and orientation, animated GIF and WebP (also inside Markdown, HTML and Org), RAW embedded previews | L3 | `image_preview`, `image_decode`, `image_prefetch`, `jpeg_decode`, `exif`, `animation`, `inline_animation`, `gif_decoder`, `webp_decoder` |
@@ -358,6 +358,7 @@ every common format to L3 and never leave one below L1.
 | Apache ORC `.orc`: first rows, schema, metadata (zlib, snappy, LZ4, zstd; not LZO) | L3 | `orc_view`, `orc_streams`, `data_table` |
 | HDF5 `.h5`, `.hdf5`, NetCDF 4, MATLAB 7.3: groups, datasets, attributes, first values of the datasets that are not in blocks | L2 | `hdf5_view`, `hdf5_file` |
 | Windows drawings `.emf`, `.wmf`, alone or in a document: lines, shapes, texts, bitmaps (not those of EMF+ alone) | L2 | `metafile`, `metafile_canvas` |
+| Graphviz diagrams `.gv`, ` ```dot ` blocks of Markdown, AsciiDoc and reStructuredText: drawn by `dot` (5 seconds, 64 KB at most; it opens no file they name), else their source | L2 | `graphviz` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

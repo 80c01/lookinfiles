@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Graphviz diagrams are drawn when Graphviz is installed: `.gv` files and the
+  `dot` blocks of Markdown, AsciiDoc and reStructuredText documents.
 - Scanned books (`.djvu`) are shown as PDF files are, when DjVuLibre is
   installed.
 - Charts of Word, PowerPoint and Excel documents are drawn: bars, lines, areas,

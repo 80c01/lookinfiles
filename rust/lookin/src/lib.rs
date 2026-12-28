@@ -293,6 +293,7 @@ pub mod latex {
 
 pub mod markup {
     pub mod asciidoc;
+    pub mod graphviz;
     pub mod html;
     pub mod html_grid;
     pub mod html_tags;

@@ -771,6 +771,7 @@ impl FileKind {
             FileKind::Orc => docs::build_orc,
             FileKind::Hdf5 => docs::build_hdf5,
             FileKind::Metafile => docs::build_metafile,
+            FileKind::Graphviz => docs::build_graphviz,
             _ => return None,
         })
     }
@@ -792,6 +793,7 @@ impl FileKind {
                     | FileKind::Track
                     | FileKind::Layered
                     | FileKind::Metafile
+                    | FileKind::Graphviz
                     | FileKind::Iwork
                     | FileKind::Har
             )

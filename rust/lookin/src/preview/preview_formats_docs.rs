@@ -28,6 +28,7 @@ use crate::mail::mail_store;
 use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
+use crate::markup::graphviz::{graphviz_svg, svg_zoomed};
 use crate::office::office97::office97_preview;
 use crate::office::sheet_charts;
 use crate::office::{comic, docx, epub, fb2, layered, mobi, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
@@ -713,6 +714,25 @@ pub(super) fn build_metafile(input: &Input, _c: Option<&gio::Cancellable>) -> Bu
         }
         None => writer.note(tr("Nothing in this drawing can be shown.").as_bytes()),
     }
+    drop(writer);
+    Ok(doc)
+}
+
+// --- Graphviz ---
+
+pub(super) fn build_graphviz(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    if input.raw {
+        return Err(BuildError::NoPreview); // the source
+    }
+    let svg = graphviz_svg(&input.whole_text()?).ok_or(BuildError::NoPreview)?;
+    let zoom = if input.zoom > 0.0 { input.zoom.min(4.0) } else { 1.0 };
+    let mut doc = input.titled_body(tr("Graphviz diagram").as_bytes(), &OwnedDoc::new());
+    let mut writer = doc.writer();
+    writer.set_paged(true); // + and - zoom its picture
+    writer.set_image_zoom(zoom);
+    writer.append(b"\n");
+    writer.add_image(&gtk4::glib::Bytes::from_owned(svg_zoomed(&svg, zoom)), 0);
+    writer.append(b"\n");
     drop(writer);
     Ok(doc)
 }

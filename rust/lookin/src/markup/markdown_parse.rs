@@ -9,9 +9,12 @@
 #![forbid(unsafe_code)]
 
 use crate::gettext::tr;
+use crate::markup::graphviz::graphviz_svg;
 use crate::markup::markdown_table::markdown_table_split_row;
 use crate::markup::md_out::*;
-use crate::media::image_utils::{image_from_data_uri, image_from_file, image_local_file, FIT_IMAGE_MAX_WIDTH};
+use crate::media::image_utils::{
+    image_from_data_uri, image_from_file, image_local_file, pixbuf_from_bytes, FIT_IMAGE_MAX_WIDTH,
+};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 
@@ -770,6 +773,18 @@ impl Parser<'_> {
                 out.display_math(&code);
             }
             return j;
+        }
+        // A diagram that dot can draw, else its source
+        if [&b"dot"[..], b"graphviz"].contains(&&info[..word].to_ascii_lowercase()[..]) {
+            let svg = graphviz_svg(&code);
+            if let Some(pix) = svg.and_then(|svg| pixbuf_from_bytes(&svg, FIT_IMAGE_MAX_WIDTH)) {
+                out.with(|m| {
+                    m.mark_source(i as i32);
+                    m.add_image(pix.upcast_ref());
+                });
+                out.append(b"\n");
+                return j;
+            }
         }
         // Space between the text and the panel, above and below
         out.tagged(b"\n", "md_block_gap");

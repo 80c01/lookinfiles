@@ -75,10 +75,11 @@ pub enum FileKind {
     Orc,
     Hdf5,
     Metafile,
+    Graphviz,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 62] = [
+    pub const ALL: [FileKind; 63] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -141,6 +142,7 @@ impl FileKind {
         FileKind::Orc,
         FileKind::Hdf5,
         FileKind::Metafile,
+        FileKind::Graphviz,
     ];
 }
 
@@ -511,6 +513,7 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("he5", FileKind::Hdf5),
     ("emf", FileKind::Metafile),
     ("wmf", FileKind::Metafile),
+    ("gv", FileKind::Graphviz),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -647,6 +650,7 @@ impl FileKind {
                 | FileKind::Mail
                 | FileKind::Translation
                 | FileKind::Subtitles
+                | FileKind::Graphviz
         )
     }
 
@@ -714,6 +718,7 @@ impl FileKind {
             FileKind::Orc => nc("file kind", "ORC"),
             FileKind::Hdf5 => nc("file kind", "HDF5"),
             FileKind::Metafile => nc("file kind", "Windows Drawing"),
+            FileKind::Graphviz => nc("file kind", "Graphviz Diagram"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -822,7 +827,7 @@ impl FileKind {
             | FileKind::Comic
             | FileKind::Bibliography
             | FileKind::Iwork => FileFamily::Documents,
-            FileKind::Image | FileKind::Layered | FileKind::Metafile => FileFamily::Images,
+            FileKind::Image | FileKind::Layered | FileKind::Metafile | FileKind::Graphviz => FileFamily::Images,
             FileKind::Video => FileFamily::Videos,
             FileKind::Audio | FileKind::Playlist => FileFamily::Audio,
             FileKind::Archive => FileFamily::Archives,

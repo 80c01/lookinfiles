@@ -1,0 +1,9 @@
+// The states of a preview
+digraph states {
+    rankdir=LR;
+    node [shape=box, style=rounded];
+    idle -> loading [label="select"];
+    loading -> shown [label="ready"];
+    loading -> idle [label="cancel"];
+    shown -> idle [label="close"];
+}
