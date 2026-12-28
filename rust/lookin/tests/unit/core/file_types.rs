@@ -184,6 +184,15 @@ fn detect_binary() {
     assert_eq!(detect("Main.class", b"\xCA\xFE\xBA\xBE\0\0\0\x3D"), FileKind::Class);
     assert_eq!(detect("unknown", b"\xCA\xFE\xBA\xBE\0\0\0\x3D"), FileKind::Class);
     assert_eq!(from_name("App.class"), FileKind::Class);
+    let mut pe = vec![0u8; 0x60];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[0x3c] = 0x40;
+    assert_eq!(detect("setup.exe", &pe), FileKind::Binary); // a DOS program
+    pe[0x40..0x44].copy_from_slice(b"PE\0\0");
+    assert_eq!(detect("setup", &pe), FileKind::Pe);
+    assert_eq!(detect("tool", b"\xCF\xFA\xED\xFE\x07\0\0\x01"), FileKind::MachO);
+    assert_eq!(detect("fat", b"\xCA\xFE\xBA\xBE\0\0\0\x02"), FileKind::MachO);
+    assert_eq!(detect("Foo", b"\xCA\xFE\xBA\xBE\0\0\0\x34"), FileKind::Class);
     assert_eq!(detect("module.wasm", b"\0asm\x01\0\0\0"), FileKind::Wasm);
     assert_eq!(detect("binary", b"\0asm\x01\0\0\0"), FileKind::Wasm);
     assert_eq!(from_name("module.wasm"), FileKind::Wasm);

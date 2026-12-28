@@ -7,6 +7,7 @@
 //!   preview_tool coverage DIR...  how many files end at each fidelity level,
 //!                                 and which extensions still end at the hex
 //!                                 dump (L0)
+//!   preview_tool show FILE...     the text of the structured previews
 //!
 //! Built by `make bench-preview` / `make preview-coverage`.
 
@@ -160,19 +161,39 @@ fn run_coverage(files: &[PathBuf]) -> i32 {
     0
 }
 
+/// Print the text of the structured preview of each file
+fn run_show(files: &[PathBuf]) -> i32 {
+    let mut status = 0;
+    for path in files {
+        let (c_path, name) = (c_path(path), c_name(path));
+        let mut kind = FileKind::Text;
+        let built =
+            preview_format_build_file(c_path.as_bytes(), name.as_bytes(), TEXT_LIMIT, false, None, Some(&mut kind));
+        println!("== {} ({kind:?})", path.display());
+        match built {
+            Ok(doc) => println!("{}", String::from_utf8_lossy(doc.text())),
+            Err(e) => {
+                println!("no preview: {e}");
+                status = 1;
+            }
+        }
+    }
+    status
+}
+
 /// The tool: args as in `std::env::args()`; the exit status
 pub fn main(args: &[String]) -> i32 {
-    if args.len() < 3 || (args[1] != "bench" && args[1] != "coverage") {
-        eprintln!("usage: {} bench|coverage DIR...", args.first().map_or("preview_tool", String::as_str));
+    if args.len() < 3 || !["bench", "coverage", "show"].contains(&args[1].as_str()) {
+        eprintln!("usage: {} bench|coverage|show DIR...", args.first().map_or("preview_tool", String::as_str));
         return 2;
     }
     let mut files = Vec::new();
     for dir in &args[2..] {
         collect(Path::new(dir), &mut files, 200_000);
     }
-    if args[1] == "bench" {
-        run_bench(&files)
-    } else {
-        run_coverage(&files)
+    match args[1].as_str() {
+        "bench" => run_bench(&files),
+        "show" => run_show(&files),
+        _ => run_coverage(&files),
     }
 }

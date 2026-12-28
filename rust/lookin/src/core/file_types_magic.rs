@@ -93,6 +93,25 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     {
         return FileKind::Class; // Java bytecode
     }
+    // Mach-O, 32 / 64 bits in both byte orders; universal files have the magic
+    // of the Java classes and a small count where these have their version
+    if h(0, b"\xCF\xFA\xED\xFE")
+        || h(0, b"\xCE\xFA\xED\xFE")
+        || h(0, b"\xFE\xED\xFA\xCF")
+        || h(0, b"\xFE\xED\xFA\xCE")
+        || ((h(0, b"\xCA\xFE\xBA\xBE\0\0\0") || h(0, b"\xCA\xFE\xBA\xBF\0\0\0"))
+            && len >= 8
+            && (1..45).contains(&head[7]))
+    {
+        return FileKind::MachO;
+    }
+    // Windows programs: a DOS header giving the place of the PE one
+    if h(0, b"MZ") && len >= 0x40 {
+        let at = u32::from_le_bytes([head[0x3c], head[0x3d], head[0x3e], head[0x3f]]) as usize;
+        if h(at, b"PE\0\0") {
+            return FileKind::Pe;
+        }
+    }
     if h(0, b"\0asm") && (by_name == FileKind::Wasm || len >= 8) {
         return FileKind::Wasm; // WebAssembly binary
     }

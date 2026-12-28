@@ -541,7 +541,9 @@ Layers, from bottom to top
     `parquet_pages` (decompression, levels and value encodings; ZSTD with
     `HAVE_ZSTD`);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
-    header, libraries, symbols, read through a callback), `class_info`
+    header, libraries, symbols, read through a callback), `pe_info` (Windows
+    programs) and `macho_info` (macOS ones) over `byte_source` (reads at any
+    offset of a file or of bytes, numbers of a record), `class_info`
     (Java), `wasm_info` (WebAssembly), `pyc_info` (Python bytecode),
     `tfm_info` (TeX `.tfm`, `.vf`, Type 1 `.pfb`), `pcap_info` (PCAP /
     PCAPNG and their packet headers), `torrent_info` (bencode),

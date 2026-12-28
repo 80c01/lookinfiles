@@ -550,6 +550,7 @@ pub mod explorer {
 pub mod formats {
     pub mod archive_extract;
     pub mod archive_listing;
+    pub mod byte_source;
     pub mod card_view;
     pub mod cert_view;
     pub mod class_info;
@@ -562,6 +563,7 @@ pub mod formats {
     pub mod hex_dump;
     pub mod json_view;
     pub mod log_view;
+    pub mod macho_info;
     pub mod man_view;
     pub mod notebook;
     pub mod parquet_codec;
@@ -569,6 +571,7 @@ pub mod formats {
     pub mod parquet_pages;
     pub mod parquet_view;
     pub mod pcap_info;
+    pub mod pe_info;
     pub mod png_encode;
     pub mod pyc_info;
     pub mod side_diff;

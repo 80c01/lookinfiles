@@ -743,6 +743,8 @@ impl FileKind {
             FileKind::Tfm => docs::build_tfm,
             FileKind::Pcap => docs::build_pcap,
             FileKind::Parquet => docs::build_parquet,
+            FileKind::Pe => docs::build_pe,
+            FileKind::MachO => docs::build_macho,
             _ => return None,
         })
     }

@@ -54,10 +54,12 @@ pub enum FileKind {
     Tfm,
     Pcap,
     Parquet,
+    Pe,
+    MachO,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 41] = [
+    pub const ALL: [FileKind; 43] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -99,6 +101,8 @@ impl FileKind {
         FileKind::Tfm,
         FileKind::Pcap,
         FileKind::Parquet,
+        FileKind::Pe,
+        FileKind::MachO,
     ];
 }
 
@@ -412,6 +416,15 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("parquet", FileKind::Parquet),
     ("parq", FileKind::Parquet),
     ("pqt", FileKind::Parquet),
+    ("exe", FileKind::Pe),
+    ("dll", FileKind::Pe),
+    ("sys", FileKind::Pe),
+    ("ocx", FileKind::Pe),
+    ("scr", FileKind::Pe),
+    ("cpl", FileKind::Pe),
+    ("efi", FileKind::Pe),
+    ("mui", FileKind::Pe),
+    ("dylib", FileKind::MachO),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -587,6 +600,8 @@ impl FileKind {
             FileKind::Tfm => nc("file kind", "TeX Font Metric"),
             FileKind::Pcap => nc("file kind", "Packet Capture"),
             FileKind::Parquet => nc("file kind", "Parquet"),
+            FileKind::Pe => nc("file kind", "Windows Program"),
+            FileKind::MachO => nc("file kind", "macOS Program"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -694,7 +709,12 @@ impl FileKind {
             FileKind::Video => FileFamily::Videos,
             FileKind::Audio => FileFamily::Audio,
             FileKind::Archive => FileFamily::Archives,
-            FileKind::Executable | FileKind::Class | FileKind::Wasm | FileKind::Pyc => FileFamily::Programs,
+            FileKind::Executable
+            | FileKind::Class
+            | FileKind::Wasm
+            | FileKind::Pyc
+            | FileKind::Pe
+            | FileKind::MachO => FileFamily::Programs,
             FileKind::Text
             | FileKind::Csv
             | FileKind::Json

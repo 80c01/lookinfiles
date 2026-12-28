@@ -10,10 +10,11 @@ use super::{
     SOURCE_MARKDOWN,
 };
 use crate::core::parse_error::ParseError;
+use crate::formats::byte_source::ByteSource;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::{
-    cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info,
-    sqlite_view, tfm_info, torrent_info, wasm_info,
+    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, notebook, parquet_view, pcap_info,
+    pe_info, pyc_info, sqlite_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -554,6 +555,22 @@ pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellab
     // The text view (m)
     let html = odf::odf_file_to_html(path, MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
+}
+
+// --- Binary formats read in parts ---
+
+pub(super) fn build_pe(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let info = pe_info::pe_info_read(&mut ByteSource::open(input.path_bytes())?)?;
+    let mut body = OwnedDoc::new();
+    info.append(&mut body.writer());
+    Ok(input.titled_body(info.type_name().as_bytes(), &body))
+}
+
+pub(super) fn build_macho(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let info = macho_info::macho_info_read(&mut ByteSource::open(input.path_bytes())?)?;
+    let mut body = OwnedDoc::new();
+    info.append(&mut body.writer());
+    Ok(input.titled_body(info.type_name().as_bytes(), &body))
 }
 
 // --- Binary formats read whole ---

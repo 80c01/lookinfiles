@@ -8,6 +8,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Windows programs and libraries (`.exe`, `.dll`...) and macOS ones (Mach-O)
+  are previewed: architecture, version details, imported libraries and
+  exported functions, instead of a hex dump.
 - Emacs mode: rectangle selection (`C-x SPC`), shown column by column.
 - Emacs mode: search and query replace of regular expressions (`C-M-s`, `C-M-r`,
   `C-M-%`), in the syntax of Emacs.

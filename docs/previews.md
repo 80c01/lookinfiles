@@ -134,6 +134,10 @@ format.
   architecture, type, interpreter, linked libraries, soname, build ID,
   whether they are stripped, and their exported symbols; `m` shows the hex
   dump instead. Only the headers are read, even for a large library.
+  Windows programs and libraries (PE: `.exe`, `.dll`, `.sys`...) show their
+  architecture, version details, whether they are signed, the libraries they
+  import and the functions they export; macOS ones (Mach-O, universal files
+  too) their architectures, the system they need, libraries and symbols.
 - A preview shown again (the file saved or changed on disk, `m`, an Org
   fold) stays on the line it showed; the preview of a file open in an
   editor follows the editor's cursor (`preview_sync.rs`), Markdown and Org
@@ -325,6 +329,8 @@ every common format to L3 and never leave one below L1.
 | TeX font metrics `.tfm`, `.vf`, `.pfb`: family, scheme, design size, parameters | L2 | `tfm_info` |
 | Packet captures `.pcap` / `.pcapng`: link type, snaplen, packet timeline, protocols | L2 | `pcap_info` |
 | ELF executables / libraries / objects | L1 | `elf_info` |
+| Windows programs / libraries (PE): architecture, version details, signature named, imports, exports | L1 | `pe_info`, `byte_source` |
+| macOS programs / libraries / objects (Mach-O, universal): architectures, system, libraries, symbols | L1 | `macho_info`, `byte_source` |
 | Canvas notes: the page drawn by the Canvas tab's own widgets | L3 | `canvas_preview` |
 | Directories | L2 | `dir_preview`, `dir_summary` |
 | Any other binary | L0 | `hex_dump` |
