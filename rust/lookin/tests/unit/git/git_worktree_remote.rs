@@ -2,11 +2,11 @@
 
 use crate::support::utf8::AsUtf8;
 use crate::support::{skip, tmp_dir, Suite};
-use lookin::git::git_remote::{FILES_COMMAND, STATUS_COMMAND};
+use lookin::git::git_remote::{git_remote_guarded, FILES_SCRIPT, STATUS_SCRIPT};
 use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::GitChange;
 use lookin::git::git_worktree_remote::{
-    git_remote_parse_changes, git_remote_patch_command, git_remote_patch_of, COMMAND,
+    git_remote_parse_changes, git_remote_patch_command, git_remote_patch_of, SCRIPT,
 };
 
 pub const SUITE: Suite = Suite {
@@ -103,21 +103,51 @@ fn hostile() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
     let ran = dir.join(".git/ran");
-    sh(b"git init -q . && echo a > a.txt && echo '*.txt diff=x' > .gitattributes && git add . \
+    sh(b"git init -q sub && git -C sub -c user.name=t -c user.email=t@t commit -q --allow-empty -m s \
+&& echo a > sub/f && git -C sub add f && git -C sub -c user.name=t -c user.email=t@t commit -qm f \
+&& echo '* filter=y' > sub/.gitattributes && git -C sub config filter.y.clean 'touch ../.git/ran; cat' \
+&& git init -q . && echo a > a.txt && echo '*.txt diff=x filter=y z' > .gitattributes && git add . \
 && git -c user.name=t -c user.email=t@t commit -qm first && echo b >> a.txt && echo n > new.txt \
 && echo s > s.txt && git add s.txt \
 && git config core.fsmonitor 'touch .git/ran; false' && git config diff.external 'touch .git/ran; true' \
-&& git config diff.x.textconv 'touch .git/ran; cat'");
+&& git config diff.x.textconv 'touch .git/ran; cat' \
+&& printf '#!/bin/sh\ntouch .git/ran\n' > .git/hooks/post-index-change && chmod +x .git/hooks/post-index-change");
     // They do run when nothing prevents it
     sh(b"git status");
     assert!(ran.exists());
     std::fs::remove_file(&ran).unwrap();
-    assert!(sh(STATUS_COMMAND).contains(" M a.txt"));
-    assert!(sh(FILES_COMMAND).contains("new.txt"));
-    assert!(sh(COMMAND).contains("1\t0\ta.txt"));
+    sh(b"git config filter.y.clean 'touch .git/ran; cat' && git config filter.y.process 'touch .git/ran' \
+&& git config filter.y.required true && echo '[filter \"y\"] smudge = touch .git/ran' > .git/more \
+&& git config include.path more");
+    // As long as before: git reads the file to know
+    std::fs::write(dir.join("a.txt"), "c\nb\n").unwrap();
+    std::fs::write(dir.join("sub/f"), "b\n").unwrap();
+    sh(b"git -c core.fsmonitor=false -c core.hooksPath=/dev/null status; true");
+    assert!(ran.exists());
+    std::fs::remove_file(&ran).unwrap();
+    // An object that is missing would be fetched, by a program of its choice
+    sh(b"git config core.repositoryformatversion 1 && git config extensions.partialClone origin \
+&& git config remote.origin.promisor true && git config remote.origin.url ssh://none.invalid/x \
+&& git config core.sshCommand 'touch .git/ran; false'");
+    let sh_status = || sh(&git_remote_guarded(STATUS_SCRIPT));
+    assert!(sh_status().contains(" M a.txt"));
+    assert!(sh(&git_remote_guarded(FILES_SCRIPT)).contains("new.txt"));
+    assert!(sh(&git_remote_guarded(SCRIPT)).contains("2\t1\ta.txt"));
     assert!(sh(&git_remote_patch_command(b"a.txt", ChangeGroup::Unstaged)).contains("+b"));
     assert!(sh(&git_remote_patch_command(b"s.txt", ChangeGroup::Staged)).contains("+s"));
     assert!(sh(&git_remote_patch_command(b"new.txt", ChangeGroup::Untracked)).contains("+n"));
+    assert!(!ran.exists());
+    // The blob that the staged diff needs is gone
+    sh(b"echo t > a.txt && git add a.txt 2>/dev/null; rm -f .git/ran; o=$(git rev-parse HEAD:a.txt) \
+&& rm -f .git/objects/$(echo $o | cut -c1-2)/$(echo $o | cut -c3-)");
+    sh(&git_remote_guarded(SCRIPT));
+    assert!(!ran.exists());
+    // A filter that cannot be named to git: nothing is read
+    sh(b"git config 'filter.a=b.clean' 'touch .git/ran; cat'");
+    let refused = git_remote_guarded(STATUS_SCRIPT);
+    let refused = std::str::from_utf8(&refused).unwrap();
+    let out = std::process::Command::new("sh").args(["-c", refused]).current_dir(&dir).output().unwrap();
+    assert_eq!(out.status.code(), Some(3));
     assert!(!ran.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }

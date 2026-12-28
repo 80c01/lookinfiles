@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::vfs_exec_output;
+use crate::core::vfs::{vfs_exec_output, vfs_is_remote};
 use crate::git::git_state::{git_state_make, GitState};
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
 use crate::git::git_utils::{CheckoutError, FileTracking};
@@ -19,13 +19,35 @@ use std::collections::{HashMap, HashSet};
 /// scan_git_statuses() looks at them)
 const CHILD_REPOS_MAX: u32 = 50;
 
-/// (These commands run by themselves, in repositories nobody vouched for: the
-/// program of core.fsmonitor is not started)
-pub const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git -c core.fsmonitor=false status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
+/// What comes before the commands that run by themselves, in repositories
+/// nobody vouched for: git "$@" then starts none of the programs that their
+/// files name. Its hooks, its file monitor, the transport of a missing object
+/// and the filters of its own configuration (those of the user are kept)
+const GUARD: &str = r#"export GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none
+set -- -c core.hooksPath=/dev/null -c core.fsmonitor=false
+names=$({ git config --local --includes --name-only --get-regexp "^filter[.]"
+git config --worktree --includes --name-only --get-regexp "^filter[.]"; } 2>/dev/null)
+case $names in *=*) exit 3;; esac
+set -f; IFS="
+"
+for name in $names; do case $name in
+*.required) set -- "$@" -c "$name=false";;
+*) set -- "$@" -c "$name=";;
+esac; done
+set +f; unset IFS
+"#;
+
+/// The command that runs a script of sh where git "$@" starts no program of
+/// the repository; submodules, which have their own configuration, are not
+/// looked into (--ignore-submodules=dirty)
+pub fn git_remote_guarded(script: &str) -> Vec<u8> {
+    [b"sh -c ", &quote([GUARD, script].concat().as_bytes())[..]].concat()
+}
+
+pub const STATUS_SCRIPT: &str = r#"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\0'; git "$@" status --porcelain=v1 -z --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null; exit 0"#;
 const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%s\\0' \"${d%/.git}\"; done; exit 0";
 const BRANCHES_COMMAND: &[u8] = b"git for-each-ref --format='%(HEAD)%09%(refname)' refs/heads refs/remotes 2>/dev/null";
-pub const FILES_COMMAND: &[u8] =
-    b"git -c core.fsmonitor=false ls-files -z -c 2>/dev/null && printf '\\001\\0' && git -c core.fsmonitor=false ls-files -z -o --exclude-standard 2>/dev/null";
+pub const FILES_SCRIPT: &str = r#"git "$@" ls-files -z -c 2>/dev/null && printf '\001\0' && git "$@" ls-files -z -o --exclude-standard 2>/dev/null"#;
 
 /// The output of command run in dir and its exit
 /// status; the error when it could not run
@@ -57,11 +79,12 @@ fn strip_prefix(dir: &[u8], prefix: &[u8]) -> Option<Vec<u8>> {
         }
         root = up;
     }
-    Some(root)
+    // The machine says how many: never up to a folder of this computer
+    (vfs_is_remote(&root) || !vfs_is_remote(dir)).then_some(root)
 }
 
 /// The state of the repository dir is in, from the output of
-/// STATUS_COMMAND run in dir; None when that output is not one
+/// STATUS_SCRIPT run in dir; None when that output is not one
 pub fn git_remote_parse(dir: &[u8], data: &[u8]) -> Option<GitState> {
     let nl = data.iter().position(|&c| c == b'\n')?;
     if nl + 1 >= data.len() || data[nl + 1] != 0 {
@@ -149,7 +172,7 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutErro
 /// The state of the repository dir is in; outside: dir is in none
 fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -> Option<GitState> {
     *outside = false;
-    let (out, status) = run(dir, STATUS_COMMAND, cancel)?;
+    let (out, status) = run(dir, &git_remote_guarded(STATUS_SCRIPT), cancel)?;
     *outside = status == 3;
     if status != 0 {
         return None;
@@ -209,7 +232,7 @@ pub fn git_remote_top(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<V
     strip_prefix(dir, line)
 }
 
-/// The files of FILES_COMMAND output, each once, to func with its
+/// The files of FILES_SCRIPT output, each once, to func with its
 /// GitFileKind until it returns false; true when all were seen
 pub fn git_remote_parse_files(data: &[u8], func: &mut dyn FnMut(&[u8], FileTracking) -> bool) -> bool {
     let mut seen: HashSet<&[u8]> = HashSet::new();
@@ -237,7 +260,7 @@ pub fn git_remote_list_files_by_kind(
     func: &mut dyn FnMut(&[u8], FileTracking) -> bool,
     cancel: Option<&gio::Cancellable>,
 ) -> bool {
-    let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };
+    let Some((out, status)) = run(top, &git_remote_guarded(FILES_SCRIPT), cancel) else { return false };
     status == 0 && git_remote_parse_files(&out, func)
 }
 

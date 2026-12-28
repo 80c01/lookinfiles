@@ -161,6 +161,9 @@ fn field(b: &[u8]) -> &[u8] {
     &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
 
+/// The most written of a repository
+const COPY_MAX: u64 = 16 << 30;
+
 /// The regular files of the ustar stream input written below dir (the
 /// files counted in files); the error when the stream is cut short or a
 /// file cannot be written
@@ -171,6 +174,7 @@ pub fn git_mirror_extract(
     files: &mut u32,
 ) -> Result<(), glib_rs::Error> {
     *files = 0;
+    let mut left = COPY_MAX;
     let mut h = [0u8; TAR_BLOCK];
     let mut long_name: Option<Vec<u8>> = None; // a GNU 'L' entry: the name of the next one
     loop {
@@ -215,6 +219,10 @@ pub fn git_mirror_extract(
         }
         if (kind == b'0' || kind == 0) && safe_path(rel) {
             let path = glib::build_filename(glib::until_nul(dir), rel);
+            // What the machine sends must not fill the disk
+            left = left
+                .checked_sub(size.saturating_add(TAR_BLOCK as u64))
+                .ok_or_else(|| io_error(gio::IOErrorEnum::NoSpace, &tr("the repository is too large to copy")))?;
             extract_file(input, &path, size, cancel)?;
             *files += 1;
         } else {

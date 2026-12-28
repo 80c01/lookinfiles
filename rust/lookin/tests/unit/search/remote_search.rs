@@ -101,7 +101,7 @@ fn grep_command(query: &str, opts: &TextSearchOptions) -> String {
 
 fn commands() {
     let list = remote_search_list_command(false);
-    assert!(list.contains("git ls-files -z -co --exclude-standard"));
+    assert!(list.contains("git -c core.fsmonitor=false ls-files -z -co --exclude-standard"));
     assert!(list.contains("-name node_modules"));
     let list = remote_search_list_command(true);
     assert!(!list.contains("--exclude-standard"));
@@ -117,5 +117,5 @@ fn commands() {
     assert!(cmd.contains("--null $R -e 'a+b'"));
     let fuzzy = TextSearchOptions { fuzzy: true, ..NO_OPTS };
     let cmd = grep_command("a. b", &fuzzy);
-    assert!(cmd.contains("-E -i -e 'a.*\\..*b'"));
+    assert!(cmd.contains("-E -i -e 'a.*'\\\\'..*b'"));
 }

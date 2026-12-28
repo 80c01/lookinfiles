@@ -25,7 +25,11 @@ const SKIPPED: [&str; 9] =
 /// is in a repository, ignored files too when asked)
 pub fn remote_search_list_command(ignored: bool) -> String {
     let mut s = String::from("if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then ");
-    s += if ignored { "git ls-files -z -co" } else { "git ls-files -z -co --exclude-standard" };
+    s += if ignored {
+        "env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git -c core.fsmonitor=false ls-files -z -co"
+    } else {
+        "env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none git -c core.fsmonitor=false ls-files -z -co --exclude-standard"
+    };
     s += "; else find . -type d \\( -name .git";
     if !ignored {
         s += " -o -name '.?*'";

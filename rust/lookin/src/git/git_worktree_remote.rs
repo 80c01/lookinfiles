@@ -5,6 +5,7 @@
 
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
+use crate::git::git_remote::git_remote_guarded;
 use crate::git::git_worktree::ChangeGroup;
 use crate::git::git_worktree::GitChange;
 use crate::glib::{self};
@@ -17,9 +18,8 @@ use std::collections::HashMap;
 /// Patches longer than this are cut (as the view shows them)
 const PATCH_MAX: usize = 8 * 1024 * 1024;
 
-/// GIT_WORKTREE_REMOTE_COMMAND (fsmonitor, external diff and textconv of the
-/// repository never run: it is read without being asked; its clean filters may)
-pub const COMMAND: &[u8] = b"git -c core.fsmonitor=false status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git -c core.fsmonitor=false diff --cached --no-ext-diff --no-textconv --numstat -z -M 2>/dev/null; printf '\\001\\0'; git -c core.fsmonitor=false diff --no-ext-diff --no-textconv --numstat -z 2>/dev/null; printf '\\001\\0'; git -c core.fsmonitor=false ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
+/// The changes, with the lines they add and remove (git_remote_guarded())
+pub const SCRIPT: &str = r#"git "$@" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty 2>/dev/null || exit 3; printf '\001\0'; git "$@" diff --cached --ignore-submodules=dirty --no-ext-diff --no-textconv --numstat -z -M 2>/dev/null; printf '\001\0'; git "$@" diff --ignore-submodules=dirty --no-ext-diff --no-textconv --numstat -z 2>/dev/null; printf '\001\0'; git "$@" ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ "" -- 2>/dev/null; exit 0"#;
 
 fn find(d: &[u8], from: usize, to: usize, c: u8) -> Option<usize> {
     d[from..to].iter().position(|&x| x == c).map(|i| from + i)
@@ -164,7 +164,7 @@ pub fn git_remote_read_changes(
     max: u32,
     cancel: Option<&gio::Cancellable>,
 ) -> Option<(Vec<GitChange>, bool)> {
-    let out = run(top, COMMAND, cancel)?;
+    let out = run(top, &git_remote_guarded(SCRIPT), cancel)?;
     if cancel.is_some_and(|c| c.is_cancelled()) {
         return None;
     }
@@ -176,7 +176,9 @@ pub fn git_remote_read_changes(
 pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> Option<u32> {
     let out = run(
         top,
-        b"git -c core.fsmonitor=false status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
+        &git_remote_guarded(
+            r#"git "$@" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty 2>/dev/null || exit 3; printf '\001\0'"#,
+        ),
         cancel,
     )?;
     Some(git_remote_parse_changes(&out, 0).0.len() as u32)
@@ -218,16 +220,17 @@ pub fn git_remote_patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {
 
 /// The command giving the patch of the change of path in group
 pub fn git_remote_patch_command(path: &[u8], group: ChangeGroup) -> Vec<u8> {
-    let git = b"git -c core.fsmonitor=false -c core.quotepath=off diff --no-ext-diff --no-textconv ";
-    let tail = format!(" 2>/dev/null | head -c {PATCH_MAX}; exit 0");
     // Staged: the whole index, for the renames (as git_worktree.c);
-    // untracked: the whole file
+    // untracked: the whole file ($path)
     let what = match group {
-        ChangeGroup::Staged => b"--cached -M".to_vec(),
-        ChangeGroup::Unstaged => [&b"-- "[..], &quote(path)].concat(),
-        _ => [&b"--no-index -- /dev/null "[..], &quote(path)].concat(),
+        ChangeGroup::Staged => "--cached -M",
+        ChangeGroup::Unstaged => "-- \"$path\"",
+        _ => "--no-index -- /dev/null \"$path\"",
     };
-    [&git[..], &what, tail.as_bytes()].concat()
+    let script = git_remote_guarded(&format!(
+        "git \"$@\" -c core.quotepath=off diff --ignore-submodules=dirty --no-ext-diff --no-textconv {what} 2>/dev/null | head -c {PATCH_MAX}; exit 0"
+    ));
+    [b"env path=", &quote(path)[..], b" ", &script].concat()
 }
 
 /// The patch of the change of path in group on a remote machine (valid
