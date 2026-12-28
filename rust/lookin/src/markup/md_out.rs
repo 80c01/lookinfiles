@@ -72,6 +72,8 @@ pub struct MdOut {
     pub links: Vec<MdLinkSpan>,
     pub objects: Vec<MdObject>,
     pub sources: Vec<MdSource>,
+    /// The time taken to draw its diagrams
+    pub drawing: std::time::Duration,
 }
 
 /// The tag name (up to a NUL byte), one address per name, as

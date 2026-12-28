@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::untrusted_names::names_server;
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::theme::palette::palette_color;
@@ -377,6 +378,9 @@ pub fn git_resolve_dir(git_root: &[u8]) -> Option<Vec<u8>> {
     }
     let text = contents(&dot_git)?;
     let p = strip(text.strip_prefix(b"gitdir:")?);
+    if names_server(p) && !names_server(git_root) {
+        return None;
+    }
     if glib::path_is_absolute(p) {
         Some(p.to_vec())
     } else {

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::untrusted_names::names_server;
 use crate::gettext::tr;
 use crate::markup::graphviz::graphviz_svg;
 use crate::markup::markdown_table::markdown_table_split_row;
@@ -120,13 +121,16 @@ fn image_path(url: &[u8], doc_dir: Option<&[u8]>) -> Option<Vec<u8>> {
         return None;
     }
     if url.starts_with(b"file:") {
-        return crate::glib::filename_from_uri(url);
+        return crate::glib::filename_from_uri(url).filter(|path| !names_server(path));
     }
     if find(url, 0, b"://").is_some() {
         return None; // remote pictures are never fetched
     }
     let mut plain: Vec<u8> = crate::glib::until_nul(url).to_vec();
     for _attempt in 0..2 {
+        if names_server(&plain) {
+            return None;
+        }
         let path = if crate::glib::path_is_absolute(&plain) {
             Some(plain.clone())
         } else {
@@ -693,6 +697,9 @@ const MD_ALERTS: [MdAlert; 5] = [
     MdAlert { marker: b"[!CAUTION]", title: b"Caution", glyph: "caution", tag: "md_alert_caution" },
 ];
 
+/// The time that dot has for all the diagrams of a document
+const DRAWING_MAX: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Diagrams and math need a renderer (JavaScript, TeX): their source is
 /// shown, with a label saying what it is
 const SOURCE_LANGS: [&[u8]; 6] = [b"mermaid", b"plantuml", b"dot", b"graphviz", b"latex", b"tex"];
@@ -776,7 +783,10 @@ impl Parser<'_> {
         }
         // A diagram that dot can draw, else its source
         if [&b"dot"[..], b"graphviz"].contains(&&info[..word].to_ascii_lowercase()[..]) {
-            let svg = graphviz_svg(&code);
+            // Once the diagrams of the document took long, the rest as source
+            let before = std::time::Instant::now();
+            let svg = if out.with(|m| m.drawing) < DRAWING_MAX { graphviz_svg(&code) } else { None };
+            out.with(|m| m.drawing += before.elapsed());
             if let Some(pix) = svg.and_then(|svg| pixbuf_from_bytes(&svg, FIT_IMAGE_MAX_WIDTH)) {
                 out.with(|m| {
                     m.mark_source(i as i32);

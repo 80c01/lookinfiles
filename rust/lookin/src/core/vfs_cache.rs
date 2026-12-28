@@ -4,6 +4,7 @@
 //! threads.
 
 use super::vfs::{vfs_read_range, vfs_stat};
+use crate::core::untrusted_names::local_name;
 use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
@@ -134,7 +135,7 @@ pub fn vfs_cache_copy(path: &[u8], max_bytes: u64, cancel: Option<&Cancellable>)
         return Err(io_error(IOErrorEnum::NoSpace, &tr("the file is too large to copy")));
     }
     let dir = copy_dir(path);
-    let local = build(&dir, glib::basename(path));
+    let local = build(&dir, &local_name(glib::basename(path), cfg!(windows)));
     let stamp_path = build(&dir, STAMP_FILE);
     let stamp = format!("{} {}", e.size, e.mtime);
 

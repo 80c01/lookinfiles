@@ -108,7 +108,9 @@ impl Render {
         let target = String::from_utf8_lossy(target).into_owned();
         // g_path_is_absolute(): a root ("/", "\\") or a drive
         let path = std::path::Path::new(&target);
-        let img_path = if path.is_absolute() || path.has_root() {
+        let img_path = if crate::core::untrusted_names::names_server(target.as_bytes()) {
+            None
+        } else if path.is_absolute() || path.has_root() {
             Some(target.clone())
         } else {
             self.doc_dir.as_ref().map(|dir| std::path::Path::new(dir).join(path).to_string_lossy().into_owned())

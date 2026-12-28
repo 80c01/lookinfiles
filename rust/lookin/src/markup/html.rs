@@ -645,7 +645,9 @@ impl Ctx<'_> {
         let pix = if src.starts_with(b"data:image/") {
             image_from_data_uri(&src, max_width)
         } else {
-            let img_path = if g::path_is_absolute(&src) {
+            let img_path = if crate::core::untrusted_names::names_server(&src) {
+                None
+            } else if g::path_is_absolute(&src) {
                 Some(g::until_nul(&src).to_vec())
             } else {
                 self.doc_dir.as_ref().map(|dir| g::build_filename(dir.as_bytes(), &src))

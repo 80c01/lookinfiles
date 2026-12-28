@@ -347,7 +347,9 @@ fn render_canvas_summary(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, summa
                     url = &rest[..rest.iter().position(|&c| c == b'>').unwrap_or(rest.len())];
                 }
                 let data = url.starts_with(b"data:");
-                let img_path = if crate::glib::path_is_absolute(url) {
+                let img_path = if crate::core::untrusted_names::names_server(url) {
+                    None
+                } else if crate::glib::path_is_absolute(url) {
                     Some(url.to_vec())
                 } else {
                     canvas_dir.map(|dir| crate::glib::build_filename(dir, url))
