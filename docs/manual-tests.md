@@ -72,3 +72,14 @@ Rewritten screens where the scenario shows little:
 - [ ] Workspaces: switch between two of them, quit, start again: the tabs,
       splits and terminals are back.
 - [ ] The interface in French: dialogs and messages with numbers read well.
+
+## 6. New previews on real files, Linux
+
+Tested on small generated files (`tests/fixtures/preview`) only:
+
+- [ ] A comic: `.cbz`, `.cbr` and `.cb7` of a real one, `PgDn` / `PgUp`, `+` / `-`.
+- [ ] A shortcut (`.lnk`) copied from Windows, and one of a network folder.
+- [ ] A track recorded by a watch or a phone (`.gpx`), a `.kmz` of Google
+      Earth: `+` / `-`, `m` for the tree, in a light and a dark theme.
+- [ ] A large `.gguf` or `.safetensors` file, from a remote machine too.
+- [ ] A bibliography of some hundred references: sort by a column, filter.

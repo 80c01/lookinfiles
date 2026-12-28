@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<gpx version="1.1" creator="fixture">
+<wpt lat="45.91" lon="6.13"><name>Hut</name></wpt>
+<trk><name>Around the lake</name><trkseg>
+<trkpt lat="45.90000" lon="6.20000"><ele>450</ele><time>2025-06-01T08:00:00Z</time></trkpt>
+<trkpt lat="45.90469" lon="6.19938"><ele>453</ele><time>2025-06-01T08:03:00Z</time></trkpt>
+<trkpt lat="45.90927" lon="6.19755"><ele>461</ele><time>2025-06-01T08:06:00Z</time></trkpt>
+<trkpt lat="45.91362" lon="6.19455"><ele>475</ele><time>2025-06-01T08:09:00Z</time></trkpt>
+<trkpt lat="45.91763" lon="6.19045"><ele>491</ele><time>2025-06-01T08:12:00Z</time></trkpt>
+<trkpt lat="45.92121" lon="6.18536"><ele>510</ele><time>2025-06-01T08:15:00Z</time></trkpt>
+<trkpt lat="45.92427" lon="6.17939"><ele>529</ele><time>2025-06-01T08:18:00Z</time></trkpt>
+<trkpt lat="45.92673" lon="6.17270"><ele>545</ele><time>2025-06-01T08:21:00Z</time></trkpt>
+<trkpt lat="45.92853" lon="6.16545"><ele>559</ele><time>2025-06-01T08:24:00Z</time></trkpt>
+<trkpt lat="45.92963" lon="6.15782"><ele>567</ele><time>2025-06-01T08:27:00Z</time></trkpt>
+<trkpt lat="45.93000" lon="6.15000"><ele>570</ele><time>2025-06-01T08:30:00Z</time></trkpt>
+<trkpt lat="45.92963" lon="6.14218"><ele>567</ele><time>2025-06-01T08:33:00Z</time></trkpt>
+<trkpt lat="45.92853" lon="6.13455"><ele>559</ele><time>2025-06-01T08:36:00Z</time></trkpt>
+<trkpt lat="45.92673" lon="6.12730"><ele>545</ele><time>2025-06-01T08:39:00Z</time></trkpt>
+<trkpt lat="45.92427" lon="6.12061"><ele>529</ele><time>2025-06-01T08:42:00Z</time></trkpt>
+<trkpt lat="45.92121" lon="6.11464"><ele>510</ele><time>2025-06-01T08:45:00Z</time></trkpt>
+<trkpt lat="45.91763" lon="6.10955"><ele>491</ele><time>2025-06-01T08:48:00Z</time></trkpt>
+<trkpt lat="45.91362" lon="6.10545"><ele>475</ele><time>2025-06-01T08:51:00Z</time></trkpt>
+<trkpt lat="45.90927" lon="6.10245"><ele>461</ele><time>2025-06-01T08:54:00Z</time></trkpt>
+<trkpt lat="45.90469" lon="6.10062"><ele>453</ele><time>2025-06-01T08:57:00Z</time></trkpt>
+<trkpt lat="45.90000" lon="6.10000"><ele>450</ele><time>2025-06-01T09:00:00Z</time></trkpt>
+<trkpt lat="45.89531" lon="6.10062"><ele>453</ele><time>2025-06-01T09:03:00Z</time></trkpt>
+<trkpt lat="45.89073" lon="6.10245"><ele>461</ele><time>2025-06-01T09:06:00Z</time></trkpt>
+<trkpt lat="45.88638" lon="6.10545"><ele>475</ele><time>2025-06-01T09:09:00Z</time></trkpt>
+<trkpt lat="45.88237" lon="6.10955"><ele>491</ele><time>2025-06-01T09:12:00Z</time></trkpt>
+<trkpt lat="45.87879" lon="6.11464"><ele>510</ele><time>2025-06-01T09:15:00Z</time></trkpt>
+<trkpt lat="45.87573" lon="6.12061"><ele>529</ele><time>2025-06-01T09:18:00Z</time></trkpt>
+<trkpt lat="45.87327" lon="6.12730"><ele>545</ele><time>2025-06-01T09:21:00Z</time></trkpt>
+<trkpt lat="45.87147" lon="6.13455"><ele>559</ele><time>2025-06-01T09:24:00Z</time></trkpt>
+<trkpt lat="45.87037" lon="6.14218"><ele>567</ele><time>2025-06-01T09:27:00Z</time></trkpt>
+<trkpt lat="45.87000" lon="6.15000"><ele>570</ele><time>2025-06-01T09:30:00Z</time></trkpt>
+<trkpt lat="45.87037" lon="6.15782"><ele>567</ele><time>2025-06-01T09:33:00Z</time></trkpt>
+<trkpt lat="45.87147" lon="6.16545"><ele>559</ele><time>2025-06-01T09:36:00Z</time></trkpt>
+<trkpt lat="45.87327" lon="6.17270"><ele>545</ele><time>2025-06-01T09:39:00Z</time></trkpt>
+<trkpt lat="45.87573" lon="6.17939"><ele>529</ele><time>2025-06-01T09:42:00Z</time></trkpt>
+<trkpt lat="45.87879" lon="6.18536"><ele>510</ele><time>2025-06-01T09:45:00Z</time></trkpt>
+<trkpt lat="45.88237" lon="6.19045"><ele>491</ele><time>2025-06-01T09:48:00Z</time></trkpt>
+<trkpt lat="45.88638" lon="6.19455"><ele>475</ele><time>2025-06-01T09:51:00Z</time></trkpt>
+<trkpt lat="45.89073" lon="6.19755"><ele>461</ele><time>2025-06-01T09:54:00Z</time></trkpt>
+<trkpt lat="45.89531" lon="6.19938"><ele>453</ele><time>2025-06-01T09:57:00Z</time></trkpt>
+<trkpt lat="45.90000" lon="6.20000"><ele>450</ele><time>2025-06-01T10:00:00Z</time></trkpt>
+</trkseg></trk>
+</gpx>

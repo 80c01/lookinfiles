@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Trip</name>
+<Placemark><name>Station</name><Point><coordinates>2.35,48.85,35</coordinates></Point></Placemark>
+<Placemark><name>Walk</name><LineString><coordinates>2.35,48.85,35 2.36,48.86,40 2.38,48.855,38</coordinates></LineString></Placemark>
+</Document></kml>

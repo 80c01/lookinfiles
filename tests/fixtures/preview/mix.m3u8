@@ -1,0 +1,7 @@
+#EXTM3U
+#PLAYLIST:Fixtures
+#EXTINF:215,Artist - First song
+music/first.mp3
+#EXTINF:-1,Radio
+https://example.com/stream
+waltz.flac
