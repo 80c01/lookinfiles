@@ -129,9 +129,32 @@ pub fn task_latex_output(root: &[u8], ext: &[u8]) -> Vec<u8> {
     [stem, ext].concat()
 }
 
+/// What every engine is given
+const TEX_OPTIONS: [&[u8]; 3] = [b"-interaction=nonstopmode", b"-file-line-error", b"-synctex=1"];
+
+fn build_arguments<'a>(first: &[&'a [u8]]) -> Vec<&'a [u8]> {
+    first.iter().copied().chain(TEX_OPTIONS).collect()
+}
+
+/// The files of the document's folder that latexmk runs
+const RC_NAMES: [&[u8]; 2] = [b"latexmkrc", b".latexmkrc"];
+
+/// The latexmkrc of the user
+fn user_rc() -> Option<Vec<u8>> {
+    let (home, config) = (gtk4::glib::home_dir(), gtk4::glib::user_config_dir());
+    let all = [config.join("latexmk/latexmkrc"), home.join(".latexmkrc"), home.join(".config/latexmk/latexmkrc")];
+    all.into_iter().find(|p| p.is_file()).map(|p| glib::path_bytes(&p).into_owned())
+}
+
+/// The name of a file of the folder as an argument: never an option
+fn file_argument(name: &[u8]) -> Vec<u8> {
+    [b"./", name].concat()
+}
+
 /// Add the task argv (the name of root last)
 fn add_task(tasks: &mut Vec<TaskDef>, dir: &[u8], name: &[u8], argv: &[&[u8]], root: Option<&[u8]>) {
-    let v: Vec<&[u8]> = argv.iter().copied().chain([name]).collect();
+    let file = file_argument(name);
+    let v: Vec<&[u8]> = argv.iter().copied().chain([&file[..]]).collect();
     let program = glib::basename(argv[0]);
     let label = if root.is_none() {
         // latexmk -C main.tex
@@ -165,24 +188,39 @@ fn latex_tasks(tasks: &mut Vec<TaskDef>, root_c: &[u8]) {
     let tectonic = if latexmk.is_none() { find_program("tectonic") } else { None };
     let engine_name = engine.engine_name();
     let tex = if latexmk.is_none() && tectonic.is_none() { find_program(engine_name) } else { None };
-    let (interaction, file_line, synctex): (&[u8], &[u8], &[u8]) =
-        (b"-interaction=nonstopmode", b"-file-line-error", b"-synctex=1");
+    let [interaction, file_line, synctex] = TEX_OPTIONS;
     if let Some(latexmk) = latexmk {
         let base = glib::basename(&latexmk).to_vec();
-        let mut argv: Vec<&[u8]> = vec![&base];
-        // A latexmkrc of the project chooses the engine itself
-        let rc = glib::build_filename(&dir, b"latexmkrc");
-        let dot_rc = glib::build_filename(&dir, b".latexmkrc");
-        if !vfs_file_test(&rc, FILE_TEST_EXISTS) && !vfs_file_test(&dot_rc, FILE_TEST_EXISTS) {
-            argv.push(match engine {
-                LatexEngine::XeLatex => b"-pdfxe",
-                LatexEngine::LuaLatex => b"-pdflua",
-                _ => b"-pdf",
-            });
+        let engine: &[u8] = match engine {
+            LatexEngine::XeLatex => b"-pdfxe",
+            LatexEngine::LuaLatex => b"-pdflua",
+            _ => b"-pdf",
+        };
+        // A latexmkrc of the project chooses the engine itself: it is a program
+        let is_there = |rc: &&[u8]| vfs_file_test(&glib::build_filename(&dir, rc), FILE_TEST_EXISTS);
+        let has_rc = RC_NAMES.iter().any(is_there);
+        let mut without = vec![base.clone(), b"-norc".to_vec()];
+        if let Some(own) = user_rc().filter(|_| !remote) {
+            without.extend([b"-r".to_vec(), own]); // left out by -norc too
         }
-        argv.extend([interaction, file_line, synctex]);
-        add_task(tasks, &dir, &name, &argv, Some(root_c));
+        let engine_first = [&base[..], engine];
+        add_task(
+            tasks,
+            &dir,
+            &name,
+            &build_arguments(if has_rc { &engine_first[..1] } else { &engine_first }),
+            Some(root_c),
+        );
         add_task(tasks, &dir, &name, &[&base, b"-C"], None);
+        if has_rc {
+            let file = file_argument(&name);
+            let with = |more: &[&[u8]]| {
+                without.iter().cloned().chain(more.iter().map(|a| a.to_vec())).chain([file.clone()]).collect()
+            };
+            let n = tasks.len();
+            tasks[n - 2].without_rc = Some(with(&build_arguments(&[engine])));
+            tasks[n - 1].without_rc = Some(with(&[b"-C"]));
+        }
     } else if tectonic.is_some() {
         add_task(tasks, &dir, &name, &[b"tectonic", b"--keep-logs", b"--synctex"], Some(root_c));
     } else if tex.is_some() {

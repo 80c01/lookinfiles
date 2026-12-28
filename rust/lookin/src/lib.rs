@@ -112,7 +112,6 @@ pub mod code {
     pub mod lsp_highlight;
     pub mod lsp_protocol;
     pub mod lsp_selection;
-    pub mod lsp_trust;
     pub mod selection_ranges;
 }
 
@@ -123,6 +122,7 @@ pub mod core {
     pub mod app_types;
     #[cfg(have_libssh)]
     pub mod async_stream;
+    pub mod bounded_line;
     pub mod containers;
     pub mod countdown;
     pub mod date_bins;
@@ -136,6 +136,7 @@ pub mod core {
     pub mod file_types;
     pub mod folder_complete;
     pub mod i18n;
+    pub mod jpeg_size;
     pub mod line_diff;
     pub mod memory_trim;
     pub mod module_path;
@@ -146,6 +147,7 @@ pub mod core {
     pub mod path_kind;
     pub mod proc_query;
     pub mod profile;
+    pub mod project_trust;
     pub mod remote_disks;
     pub mod remote_path;
     pub mod run_time;
@@ -179,6 +181,7 @@ pub mod core {
     pub mod text_encoding;
     pub mod treemap_layout;
     pub mod ui_probe;
+    pub mod untrusted_names;
     pub mod vfs;
     pub mod vfs_cache;
     pub mod vfs_watch;
@@ -712,6 +715,7 @@ pub mod widgets {
     pub mod split_menu;
     pub mod split_ratio;
     pub mod tab_drop;
+    pub mod trust_dialog;
     pub mod ui_labels;
 }
 

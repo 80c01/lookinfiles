@@ -272,6 +272,23 @@ pub fn utf8_strlen(b: &[u8]) -> usize {
 
 pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
 
+/// bytes (cut at a NUL) quoted for the shell of another machine: as
+/// g_shell_quote() does but for the backslashes, left out of the quotes, inside
+/// which fish reads them
+pub fn remote_shell_quote(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len() + 2);
+    out.push(b'\'');
+    for &c in until_nul(s) {
+        match c {
+            b'\'' => out.extend_from_slice(b"'\\''"),
+            b'\\' => out.extend_from_slice(b"'\\\\'"),
+            c => out.push(c),
+        }
+    }
+    out.push(b'\'');
+    out
+}
+
 /// g_shell_quote() of bytes (cut at a NUL)
 pub fn shell_quote(s: &[u8]) -> Vec<u8> {
     let mut out = vec![b'\''];

@@ -83,7 +83,9 @@ click edits the source, and running the cell (`Ctrl+Enter`, `Shift+Enter`,
   from the notebook's folder up to the top of its Git repository (or your
   home folder) runs the kernel when Jupyter is installed in it
   (`pip install ipykernel` there), as if activated, so `!pip` and the
-  commands of the cells are those of the environment too. A notebook of a
+  commands of the cells are those of the environment too. You are asked once
+  per environment, as its Python is a program of the project; without it, the
+  Python of the system runs the cells. A notebook of a
   connected remote machine runs on that machine
   (over SSH, in its folder there; the status bar says `on <machine>`): its
   virtual environment there is used the same way; without one, Python
@@ -360,7 +362,8 @@ chapter file too.
   `pdflatex`, `xelatex` or `lualatex` run once. The engine comes from a
   `% !TEX program = xelatex` line, else from the packages (`fontspec`,
   `unicode-math` and `polyglossia` need XeLaTeX; `luacode` LuaLaTeX). A
-  `latexmkrc` in the folder of the document chooses it instead. The
+  `latexmkrc` in the folder of the document chooses it instead: as it can run
+  any program, you are asked once per folder whether to use it. The
   [Diagnostics tab](lookinfiles:diagnostics#latex) says which one is found.
 - A chapter is compiled through its main document: the file named by a
   `% !TEX root = ../main.tex` line, else the document of its folder (or of

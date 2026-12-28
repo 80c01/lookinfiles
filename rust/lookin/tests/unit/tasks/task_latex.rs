@@ -93,6 +93,19 @@ fn tasks() {
         let clean = task(&tasks, 1);
         assert_eq!(text(&clean.label), Some("latexmk -C main.tex"));
         assert!(clean.tex_root.is_none());
+        assert!(build.without_rc.is_none() && clean.without_rc.is_none());
+        // Never an option, whatever the name of the file
+        assert_eq!(build.argv.last().and_then(text), Some("./main.tex"));
+        let odd = put("x/-pdflatex=touch x;.tex", "\\documentclass{article}\n");
+        let odd = task_latex_tasks(Some(odd.as_bytes()));
+        assert_eq!(odd[0].argv.last().and_then(text), Some("./-pdflatex=touch x;.tex"));
+        // The latexmkrc of the project, and the command without it
+        let rc = put("rc/main.tex", "\\documentclass{article}\n");
+        put("rc/.latexmkrc", "$pdf_mode = 4;\n");
+        for def in task_latex_tasks(Some(rc.as_bytes())) {
+            let without = def.without_rc.expect("a command without it");
+            assert!(!def.argv.iter().any(|a| a == b"-norc") && without[1] == b"-norc");
+        }
     } else {
         // Tectonic or an engine, or nothing installed
         assert!(len <= 1);

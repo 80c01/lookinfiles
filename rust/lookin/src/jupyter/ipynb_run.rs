@@ -1,6 +1,7 @@
 //! Running the cells of a Jupyter notebook tab (see ipynb_tab.rs and
 //! ipynb_tab_private.rs)
 
+use crate::core::project_trust::Trusted;
 use crate::core::ssh_session::SshArgv;
 use crate::gettext::tr;
 use crate::gettext::tr_static;
@@ -8,12 +9,14 @@ use crate::jupyter::ipynb_doc::*;
 use crate::jupyter::ipynb_kernel::KernelState;
 use crate::jupyter::ipynb_kernel::*;
 use crate::jupyter::ipynb_python;
+use crate::jupyter::ipynb_python::RemoteTrust;
 use crate::jupyter::ipynb_save::{dialog_body, dialog_label, path_display};
 use crate::jupyter::ipynb_tab_private::*;
 use crate::theme::icons::{icon_button, icon_button_content};
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::path_suggest::PathSuggest;
 use crate::widgets::path_suggest::{self};
+use crate::widgets::trust_dialog::{project_trust, project_trust_ask};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
@@ -304,6 +307,10 @@ impl IpynbTab {
     }
 
     fn on_failed(&self, code: &[u8], message: &[u8]) {
+        if crate::glib::until_nul(code) == b"untrusted-python" {
+            self.on_untrusted_python(crate::glib::until_nul(message));
+            return;
+        }
         let text = self.failure_text(code, message);
         let code = crate::glib::until_nul(code);
         if code == b"command" {
@@ -316,6 +323,25 @@ impl IpynbTab {
             self.forget_running();
         }
         self.update_kernel_label();
+    }
+
+    /// The machine has a virtual environment nobody was asked about: asked
+    /// once the bridge is gone, then the kernel starts with it or without
+    fn on_untrusted_python(&self, venv: &[u8]) {
+        self.forget_running();
+        self.update_kernel_label();
+        let (weak, venv) = (self.weak(), venv.to_vec());
+        glib::idle_add_local_once(move || {
+            let Some(t) = weak.upgrade() else { return };
+            let Some(host) = t.kernel_host.string() else { return };
+            t.python_trusted(&venv, Some(&host), true);
+            t.clear_kernel();
+            if project_trust(t.app()).borrow().get(&remote_key(host.as_bytes(), &venv), Trusted::Python).is_some()
+                && t.ensure_kernel()
+            {
+                t.set_status(&tr("The kernel starts: run the cells again"), false);
+            }
+        });
     }
 
     fn on_execute_input(&self, key: u32, count: i32) {
@@ -476,12 +502,34 @@ impl IpynbTab {
     /// or python3 (ipynb_python::remote_command()), with the notebook's folder
     /// on the machine; t->kernel_host set to its name. None for a local
     /// notebook.
-    fn remote_bridge_argv(&self, script: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>)> {
+    fn remote_bridge_argv(&self, script: &[u8], ask: bool) -> Option<(Vec<Vec<u8>>, Vec<u8>)> {
         let (mut args, remote, machine) = self.locate_remote(&self.dir.bytes()?)?;
         let chosen = self.chosen_python();
-        args.push(ipynb_python::remote_command(crate::glib::until_nul(script), &remote, chosen.as_deref()));
+        let answers = project_trust(self.app()).borrow().folders(&remote_key(&machine, b""), Trusted::Python);
+        let trust = RemoteTrust { answers, ask };
+        args.push(ipynb_python::remote_command(crate::glib::until_nul(script), &remote, chosen.as_deref(), &trust));
         self.kernel_host.put_bytes(Some(&machine));
         Some((args, remote))
+    }
+}
+
+/// The name of a folder of a machine among the answers of the user
+fn remote_key(machine: &[u8], folder: &[u8]) -> Vec<u8> {
+    [machine, b":", folder].concat()
+}
+
+impl IpynbTab {
+    /// Whether the Python of the virtual environment venv (on machine) may run
+    fn python_trusted(&self, venv: &[u8], machine: Option<&str>, ask: bool) -> bool {
+        let key = machine.map_or(venv.to_vec(), |m| remote_key(m.as_bytes(), venv));
+        if !ask {
+            return project_trust(self.app()).borrow().get(&key, Trusted::Python) == Some(true);
+        }
+        let question = crate::glib::printf_s(
+            &tr("Run the cells with the Python in %s? It is a program of this project. Otherwise, the Python of the system runs them."),
+            &key,
+        );
+        project_trust_ask(self.app(), &key, Trusted::Python, &tr("Python of the Project"), &question)
     }
 }
 
@@ -497,15 +545,22 @@ impl IpynbTab {
     /// python -c <the bridge script> here (the Python of the notebook's virtual
     /// environment, with its environment, else python3), or ssh running it on
     /// the remote machine of the notebook (in its folder there); Err: why not
-    fn bridge_argv(&self) -> Result<Bridge, String> {
+    /// ask: a kernel starts, so the user is asked whether the Python of the
+    /// project may run; else the system's lists the kernels until then
+    fn bridge_argv(&self, ask: bool) -> Result<Bridge, String> {
         let bridge = gtk4::gio::resources_lookup_data(BRIDGE_RESOURCE, gtk4::gio::ResourceLookupFlags::NONE)
             .map_err(|e| e.message().to_string())?;
-        if let Some((argv, cwd)) = self.remote_bridge_argv(&bridge) {
+        if let Some((argv, cwd)) = self.remote_bridge_argv(&bridge, ask) {
             return Ok(Bridge { argv, cwd: Some(cwd), env: None });
         }
         self.kernel_host.put(None);
         let chosen = self.chosen_python();
-        let (python, env) = ipynb_python::local(self.dir.bytes().as_deref(), chosen.as_deref());
+        let dir = self.dir.bytes();
+        let venv = dir.as_deref().filter(|_| chosen.is_none()).and_then(ipynb_python::project_venv);
+        let (python, env) = match venv {
+            Some(venv) if !self.python_trusted(&venv, None, ask) => (ipynb_python::system(), None),
+            _ => ipynb_python::local(dir.as_deref(), chosen.as_deref()),
+        };
         let Some(python) = python else {
             return Err(tr("Running cells needs Python 3"));
         };
@@ -524,13 +579,17 @@ impl IpynbTab {
         if self.kernel_on() {
             return true;
         }
+        let bridge = self.bridge_argv(true);
+        if self.kernel_on() {
+            return true; // started while the user was asked
+        }
         self.clear_kernel();
         // Its Python: told when it runs
         self.kernel_python.put(None);
         self.kernel_env.put(None);
         self.set_kernel_error(None, None);
         let mut error = None;
-        match self.bridge_argv() {
+        match bridge {
             Ok(bridge) => {
                 let k = Rc::new(IpynbKernel::new(self.callbacks()));
                 self.kernel.replace(Some(k.clone()));
@@ -818,7 +877,7 @@ impl IpynbTab {
         if self.list_cancel.borrow().is_some() {
             return; // listing
         }
-        let bridge = match self.bridge_argv() {
+        let bridge = match self.bridge_argv(false) {
             Ok(bridge) => bridge,
             Err(message) => {
                 self.menu_message(&message);

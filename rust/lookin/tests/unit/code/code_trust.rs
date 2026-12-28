@@ -15,9 +15,9 @@ use lookin::code::code_intel::{
     code_intel_attach, code_intel_definition, code_intel_provides, code_intel_shutdown, IntelState,
 };
 use lookin::code::code_trust::{code_trust_ask, code_trust_refresh};
-use lookin::code::lsp_trust::LspTrust;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, AppEvent};
 use lookin::core::app_types::{App, Tab};
+use lookin::core::project_trust::{ProjectTrust, Trusted};
 use lookin::widgets::dialog::{is_open, window_overlay_new, AppDialog};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -102,7 +102,7 @@ fn wait() {
 
 fn saved(w: &World) -> Option<bool> {
     let ini = fake_lsp::config().join("lookinfiles").join("trust.ini");
-    LspTrust::load(&ini).get(w.project.to_str().unwrap().as_bytes())
+    ProjectTrust::load(&ini).get(w.project.to_str().unwrap().as_bytes(), Trusted::LanguageServer)
 }
 
 fn bar() {

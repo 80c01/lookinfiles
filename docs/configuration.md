@@ -14,7 +14,7 @@ Settings and data are kept in `~/.config/lookinfiles/`
 | `session.ini` | The workspaces of the last session (folders, expanded folders, selection, sort, explorer view (files, bookmarks, notes, remote), open files and notes (text and Canvas), browser, Video and Jupyter tabs, and their notebooks and splits, panels and split sizes, terminal panes), reopened by a launch without argument |
 | `recent.ini` | Recent folders and files (`Alt+R`, and first in `Ctrl+P` when nothing is typed) |
 | `lsp.ini` | Language server commands for code navigation (optional, see below) |
-| `trust.ini` | The projects whose language server may start (`language_server=true`) or not (`false`): a group per project folder; delete a group to be asked again |
+| `trust.ini` | What each project may run (`true`) or not (`false`): its language server (`language_server`), the `latexmkrc` of a LaTeX document (`latexmkrc`), the Python of its virtual environment for notebooks (`python`); a group per folder; delete a group to be asked again |
 | `tasks.ini` | The task chosen last in each project (`Shift+F7`), run by `F7`: a group per project folder |
 | `debug.ini` | The debug configuration of each project (program, arguments, folder, environment, Python...; see [debugger.md](debugger.md#configuration)): a group per project folder |
 | `jupyter.ini` | The Python chosen for the notebooks of a folder and of its subfolders (**Python Interpreter…** of a notebook's kernel menu): a group per folder, `python=<path>` |
@@ -129,7 +129,7 @@ name = "fast tests"                   # required: shown in the lists
 command = "./run_tests.sh --fast"     # through the shell (sh -c; cmd /c on Windows)
 cwd = "tests"                         # folder, relative to the project (default: the project)
 env = { CC = "clang", V = "1" }       # variables added to the environment
-default = true                        # what F7 runs before any choice (else the first task)
+default = true                        # what F7 offers before any choice (else the first task)
 
 [[task]]
 name = "install"

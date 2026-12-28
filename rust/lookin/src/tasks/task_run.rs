@@ -16,6 +16,7 @@ use crate::code::lsp_protocol::Severity;
 use crate::core::app_events;
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
+use crate::core::project_trust::Trusted;
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
@@ -39,6 +40,7 @@ use crate::tasks::task_parse::{clean_line, Message, TaskParser};
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{TaskRemote, TaskRemoteEvent};
 use crate::widgets::focus_route::{self};
+use crate::widgets::trust_dialog::project_trust_ask;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
@@ -775,6 +777,20 @@ fn start_remote(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
 /// Run def, a task of the project in folder project; quiet: a LaTeX
 /// document saved (nothing else saved first, the Build tab stays behind)
 fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
+    let mut def = def.clone();
+    if let Some(argv) = def.without_rc.take() {
+        let question = printf_s(
+            &tr("The latexmkrc of %s can run any program. Compile with it? Without it, the document is compiled with your own settings."),
+            &def.dir,
+        );
+        if !project_trust_ask(app, &def.dir, Trusted::Latexmkrc, &tr("Configuration of the Document"), &question) {
+            def.argv = argv;
+        }
+    }
+    start_ready(app, &def, project, quiet);
+}
+
+fn start_ready(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     drop_current(app, false);
     {
         let rs = run_state(app);

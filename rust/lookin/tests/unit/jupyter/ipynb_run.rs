@@ -91,6 +91,7 @@ fn make_folder() {
     let bin = folder.join(".venv").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(folder.join(".venv").join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    lookin::test_hooks::PROJECT_TRUSTED.set(Some(|_| true)); // the Python of the project may run
     let python = bin.join("python");
     std::fs::write(&python, BRIDGE).unwrap();
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -251,6 +252,10 @@ fn kernels() {
         return;
     }
     let (t, win, kernel_button) = setup();
+    // The user trusts the Python of the project
+    let venv = lookin::glib::path_bytes(&folder().join(".venv")).into_owned();
+    let trust = lookin::widgets::trust_dialog::project_trust(t.app());
+    trust.borrow_mut().set(&venv, lookin::core::project_trust::Trusted::Python, true).unwrap();
     // The menu lists the kernels, then the Python entry
     kernel_button.popup();
     wait(|| t.list_cancel.borrow().is_some());

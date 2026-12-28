@@ -161,9 +161,12 @@ fn found(app: App, job: &FindJob, f: Found) {
         return;
     }
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();
-    if job.choose {
+    let choose = || {
         let run = |app: App, def: &TaskDef, project: &[u8]| run_chosen(app, def, project);
-        task_picker_show(app, &project.clone(), tasks, chosen.as_ref(), run);
+        task_picker_show(app, &project, tasks, chosen.as_ref(), run);
+    };
+    if job.choose {
+        choose();
         return;
     }
     // The task chosen last in this project when it is still there, else the
@@ -176,6 +179,14 @@ fn found(app: App, job: &FindJob, f: Found) {
                 def = t;
             }
         }
+    }
+    // A command of the tasks file never chosen, or changed since: its name says
+    // what the project wants, so it is shown first
+    if def.detail.is_some() && !task_def_equal(Some(def), chosen.as_ref()) {
+        notice(app, tr("Choose the task once: the project gives its command").as_bytes());
+        tell_pending(app, TaskOutcome::Failed);
+        choose();
+        return;
     }
     start_run(app, def, &project, false);
 }

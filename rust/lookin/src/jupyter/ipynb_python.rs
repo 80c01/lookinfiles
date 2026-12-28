@@ -219,6 +219,17 @@ fn find_program(name: &str) -> Option<Vec<u8>> {
     gtk4::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
 }
 
+/// The virtual environment whose Python local() gives without any choice: a
+/// program of the project
+pub fn project_venv(dir: &[u8]) -> Option<Vec<u8>> {
+    find_venv(dir).filter(|v| venv_has_jupyter(v))
+}
+
+/// The Python of the system
+pub fn system() -> Option<Vec<u8>> {
+    find_program("python3").or_else(|| find_program("python"))
+}
+
 /// The Python for a local notebook in dir and the environment to run it
 /// with (None: this process's)
 pub fn local(dir: Option<&[u8]>, chosen: Option<&[u8]>) -> (Option<Vec<u8>>, Option<Environ>) {
@@ -239,7 +250,7 @@ pub fn local(dir: Option<&[u8]>, chosen: Option<&[u8]>) -> (Option<Vec<u8>>, Opt
         environ_setenv(&mut envp, VENV_VAR.as_bytes(), glib::until_nul(&v));
         envp
     });
-    (find_program("python3").or_else(|| find_program("python")), envp)
+    (system(), envp)
 }
 
 fn is_program(path: &[u8]) -> bool {
@@ -309,20 +320,48 @@ fn remote_word(chosen: Option<&[u8]>) -> Vec<u8> {
     match chosen {
         None | Some(b"") => Vec::new(),
         Some(c) => match c.strip_prefix(b"~/") {
-            Some(rest) => [&b"\"$HOME\"/"[..], &glib::shell_quote(rest)].concat(),
-            None => glib::shell_quote(c),
+            Some(rest) => [&b"\"$HOME\"/"[..], &glib::remote_shell_quote(rest)].concat(),
+            None => glib::remote_shell_quote(c),
         },
     }
 }
 
-pub fn remote_command(script: &[u8], dir: &[u8], chosen: Option<&[u8]>) -> Vec<u8> {
+/// What the user said of the virtual environments of a machine
+#[derive(Default)]
+pub struct RemoteTrust {
+    /// Whose Python may run, or not
+    pub answers: Vec<(Vec<u8>, bool)>,
+    /// Another one: its folder is the message of the error "untrusted-python"
+    /// (false: the Python of the machine runs)
+    pub ask: bool,
+}
+
+impl RemoteTrust {
+    /// The shell commands that leave in p the Python of the environment v only
+    /// when it may run
+    fn check(&self) -> Vec<u8> {
+        let mut s = b"if [ -n \"$p\" ] && [ -z \"$c\" ]; then case $v in ".to_vec();
+        for (venv, trusted) in &self.answers {
+            s.extend(glib::remote_shell_quote(venv));
+            s.extend_from_slice(if *trusted { b") ;; " } else { b") p=; v= ;; " });
+        }
+        s.extend_from_slice(if self.ask {
+            b"*) printf '{\"ev\": \"error\", \"code\": \"untrusted-python\", \"message\": \"%s\"}\\n' \"$v\"; exit 126 ;; esac; fi; "
+        } else {
+            b"*) p=; v= ;; esac; fi; "
+        });
+        s
+    }
+}
+
+pub fn remote_command(script: &[u8], dir: &[u8], chosen: Option<&[u8]>, trust: &RemoteTrust) -> Vec<u8> {
     // c: the Python chosen; else v: the virtual environment (as
     // find_venv()), p: its Python when it has Jupyter
-    let parts: [&[u8]; 7] = [
+    let parts: [&[u8]; 9] = [
         b"c=",
         &remote_word(chosen),
         b"; d=",
-        &glib::shell_quote(dir),
+        &glib::remote_shell_quote(dir),
         concat!(
             "; v=; p=; i=0; ",
             "if [ -n \"$c\" ]; then ",
@@ -338,7 +377,11 @@ pub fn remote_command(script: &[u8], dir: &[u8], chosen: Option<&[u8]>) -> Vec<u
             "d=$(dirname \"$d\"); i=$((i + 1)); ",
             "done; ",
             "if [ -n \"$v\" ] && [ -z \"$p\" ]; then for j in \"$v\"/lib/python*/site-packages/jupyter_client; do ",
-            "[ -d \"$j\" ] && p=$v/bin/python; done; fi; ",
+            "[ -d \"$j\" ] && p=$v/bin/python; done; fi; "
+        )
+        .as_bytes(),
+        &trust.check(),
+        concat!(
             "if [ -n \"$p\" ]; then ",
             "if [ -n \"$v\" ]; then VIRTUAL_ENV=$v; PATH=$v/bin:$PATH; export VIRTUAL_ENV PATH; unset PYTHONHOME; fi; ",
             "else ",
@@ -349,7 +392,7 @@ pub fn remote_command(script: &[u8], dir: &[u8], chosen: Option<&[u8]>) -> Vec<u
             "exec \"$p\" -c "
         )
         .as_bytes(),
-        &glib::shell_quote(script),
+        &glib::remote_shell_quote(script),
         b"",
     ];
     parts.concat()

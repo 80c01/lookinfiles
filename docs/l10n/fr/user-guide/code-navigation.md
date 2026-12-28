@@ -175,6 +175,9 @@ fichiers :
 | un fichier `.tex` (F7 depuis son onglet) | `latexmk <document>.tex` (sinon Tectonic ou le moteur), puis `latexmk -C` (voir [Documents LaTeX](editor.md#documents-latex)), en tête |
 | `.lookinfiles/tasks.toml` | les tâches propres au projet, en tête de liste : n’importe quelle commande, son dossier, ses variables et le motif de ses messages (voir [Project tasks](../configuration.md#project-tasks), en anglais) |
 
+Une commande de `.lookinfiles/tasks.toml` jamais choisie, ou changée depuis,
+est d’abord montrée dans la liste : `F7` la lance une fois choisie.
+
 Les compilations utilisent tous les processeurs : `<n>` est leur nombre
 pour `make` et `cmake` ; cargo, ninja, `meson test` et go les utilisent
 tous d’eux-mêmes.

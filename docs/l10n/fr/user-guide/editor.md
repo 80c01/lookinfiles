@@ -93,7 +93,9 @@ cellule Markdown nouvelle ou vide reste en source.
   Git (ou votre dossier personnel) exécute le noyau quand Jupyter y est
   installé (`pip install ipykernel` dedans), comme s’il était activé :
   `!pip` et les commandes des cellules sont aussi celles de
-  l’environnement. Un notebook d’une machine distante
+  l’environnement. La question est posée une fois par environnement, car son
+  Python est un programme du projet ; sans lui, le Python du système exécute
+  les cellules. Un notebook d’une machine distante
   connectée s’exécute sur cette machine (par SSH, dans son dossier là-bas ;
   la barre d’état indique `sur <machine>`) : son environnement virtuel
   là-bas sert de la même façon ; sans lui, Python et Jupyter doivent y être
@@ -402,7 +404,9 @@ endroit (`synctex edit`), y compris dans un fichier de chapitre.
   `pdflatex`, `xelatex` ou `lualatex` lancé une fois. Le moteur vient d’une
   ligne `% !TEX program = xelatex`, sinon des paquets (`fontspec`,
   `unicode-math` et `polyglossia` demandent XeLaTeX ; `luacode` LuaLaTeX).
-  Un `latexmkrc` dans le dossier du document le choisit à la place.
+  Un `latexmkrc` dans le dossier du document le choisit à la place : comme
+  il peut lancer n’importe quel programme, la question est posée une fois par
+  dossier.
   L’[onglet Diagnostics](lookinfiles:diagnostics#latex) indique lequel est
   trouvé.
 - Un chapitre est compilé par son document principal : le fichier nommé par

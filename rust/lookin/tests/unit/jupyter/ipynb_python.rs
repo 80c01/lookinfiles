@@ -158,10 +158,21 @@ fn local() {
 
 /// The remote line run by a local sh with " --list" after it
 fn run_remote_with(script: &str, dir: Option<&Path>, chosen: Option<&str>, env: Option<&[String]>) -> String {
+    run_remote_trusting(script, dir, chosen, env, &ip::RemoteTrust::default())
+}
+
+fn run_remote_trusting(
+    script: &str,
+    dir: Option<&Path>,
+    chosen: Option<&str>,
+    env: Option<&[String]>,
+    trust: &ip::RemoteTrust,
+) -> String {
     let line = text(ip::remote_command(
         script.as_bytes(),
         dir.map_or(&b""[..], |d| ps(d).as_bytes()),
         chosen.map(str::as_bytes),
+        trust,
     ));
     let mut cmd = std::process::Command::new("/bin/sh");
     cmd.arg("-c").arg(format!("{line} --list"));
@@ -199,7 +210,17 @@ fn remote_command() {
 
     // With Jupyter: its Python, active
     add_jupyter(&t.venv);
-    assert_eq!(run_remote("S", Some(&t.sub), Some(&env)), format!("venv:{}:-c S --list\n", ps(&t.venv)));
+    let said = |trusted, ask| ip::RemoteTrust { answers: vec![(ps(&t.venv).as_bytes().to_vec(), trusted)], ask };
+    let run = |script, trust: &_| run_remote_trusting(script, Some(&t.sub), None, Some(&env), trust);
+    assert_eq!(run("S", &said(true, true)), format!("venv:{}:-c S --list\n", ps(&t.venv)));
+    // Not when the user said no, nor before an answer
+    assert_eq!(run(&script, &said(false, true)), "None ['--list']\n");
+    assert_eq!(run(&script, &ip::RemoteTrust::default()), "None ['--list']\n");
+    let asked = run(&script, &ip::RemoteTrust { answers: vec![(b"/other".to_vec(), true)], ask: true });
+    assert_eq!(
+        asked,
+        format!("{{\"ev\": \"error\", \"code\": \"untrusted-python\", \"message\": \"{}\"}}\n", ps(&t.venv))
+    );
 
     // The search stops at the home folder
     env[1] = format!("HOME={}", ps(&t.sub));

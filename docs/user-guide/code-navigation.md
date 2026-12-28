@@ -166,6 +166,9 @@ tasks come from those files:
 | a `.tex` file (F7 from its tab) | `latexmk <document>.tex` (else Tectonic or the engine), then `latexmk -C` (see [LaTeX documents](editor.md#latex-documents)), first |
 | `.lookinfiles/tasks.toml` | the project's own tasks, listed first: any command, its folder, variables and the pattern of its messages (see [Project tasks](../configuration.md#project-tasks)) |
 
+A command of `.lookinfiles/tasks.toml` never chosen before, or changed since,
+is shown in the list first: `F7` runs it once you have chosen it there.
+
 The builds use every processor: `<n>` is their number for `make` and
 `cmake`; cargo, ninja, `meson test` and go use them all by themselves.
 

@@ -198,8 +198,13 @@ const TASKS: &str = "[[task]]\nname = \"first <b>\"\ncommand = \"echo one; echo 
                      [[task]]\nname = \"long\"\ncommand = \"echo start; sleep 30; echo never\"\n";
 
 fn choose(w: &World, filter: &str) {
-    let before = notice_serial(w.app);
     task_run_choose(w.app);
+    pick(w, filter);
+}
+
+/// The task of the picker, open or about to open
+fn pick(w: &World, filter: &str) {
+    let before = notice_serial(w.app);
     let end = Instant::now() + Duration::from_secs(10);
     while !dialog_open(w) && Instant::now() < end {
         crate::support::iterate(false);
@@ -242,15 +247,24 @@ fn run() {
         crate::support::editor::list_push(&app.editors.tabs, &tab);
         tabs.push(tab);
     }
+    // The command of the project was never chosen: shown first
     let before = notice_serial(app);
-    task_run_build_then(app, on_done("a"));
+    task_run_build_then(app, on_done("0"));
     wait_notice(app, before);
+    assert_eq!(notice(app).as_deref(), Some("Choose the task once: the project gives its command"));
+    assert_eq!(told(), "[0 1 failed]");
+    assert!(!app.pages.build.is_set());
+    assert!(dialog_open(&w));
+    TOLD.with(|t| t.borrow_mut().clear());
+    pick(&w, "first");
     assert_eq!(notice(app).as_deref(), Some("Running first <b>… (1 unsaved file)"));
     assert!(app.pages.build.is_set());
     let nb = notebook(app);
     assert_eq!(nb.current_page(), nb.page_num(&build_page(app)));
-    wait_told(1);
-    assert_eq!(told(), "[a 1 failed]");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !header(app).contains("failed (") && Instant::now() < end {
+        crate::support::iterate(false);
+    }
     assert_eq!(notice(app).as_deref(), Some("first <b>: 1 error (Build tab)"));
     assert_eq!(output(app), "one\nsrc/a.c:3:4: error: bad\nsrc/b.c:1:1: warning: meh\n");
     assert_eq!(rows(app), 2);

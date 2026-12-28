@@ -6,7 +6,7 @@
 //! diagnostics it publishes stored (code_diag), the edits it asks for
 //! applied (code_edits); the built-in checker (code_lint) on files with no
 //! server; the status bar's server label. A server starts only in a project
-//! the user agreed to (lsp_trust; the question: code_trust).
+//! the user agreed to (project_trust; the question: code_trust).
 
 use crate::code::code_diag::{
     code_diag_apply_buffer, code_diag_count, code_diag_file, code_diag_forget, code_diag_known, code_diag_store,
@@ -30,11 +30,11 @@ use crate::code::lsp_protocol::{
     lsp_parse_workspace_edit, LspCapabilities, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSignature,
     LspSymbol, LspTextEdit, LspWorkspaceEdit,
 };
-use crate::code::lsp_trust::LspTrust;
 use crate::core::app_events::emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::Tab;
 use crate::core::app_types::{App, EditorTab};
+use crate::core::project_trust::Trusted;
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::view_modes::EditorMode;
@@ -43,6 +43,7 @@ use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
 use crate::glib::{canonicalize_filename, printf_s};
 use crate::gtk_glue::{rust_data, set_rust_data};
+use crate::widgets::trust_dialog::project_trust;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -286,9 +287,9 @@ fn start_remote(
     LspClient::new_mapped(&words, Some(root), Some((&mount, &there)), Some(on_state)).ok()
 }
 
-/// The user's answers about the servers of the projects
-pub fn code_intel_trust(app: App) -> Rc<RefCell<LspTrust>> {
-    app.ext.get_or_init()
+/// The user's answer about the server of the project at root
+pub fn code_intel_trust(app: App, root: &[u8]) -> Option<bool> {
+    project_trust(app).borrow().get(root, Trusted::LanguageServer)
 }
 
 /// Whether the server of the project at root may start; asked for when the
@@ -297,7 +298,7 @@ fn trusted(app: App, root: &[u8]) -> bool {
     if let Some(f) = crate::test_hooks::LSP_TRUSTED.get() {
         return f(root);
     }
-    let answer = code_intel_trust(app).borrow().get(root);
+    let answer = code_intel_trust(app, root);
     if answer.is_none() {
         emit(app, AppEvent::ServerTrustNeeded);
     }

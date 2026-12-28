@@ -800,6 +800,14 @@ Layers, from bottom to top
 - `path_globs` — comma-separated path patterns matched like `.gitignore`
   (name at any depth, anchored, folders only), for the files to include /
   exclude of a search in files.
+- `untrusted_names` — what a document or a remote machine names: paths of
+  Windows shares never looked at (`names_server()`), addresses and file types
+  opened without asking, names of local copies.
+- `project_trust` — `trust.ini`: whether a project may run its language
+  server, its `latexmkrc`, its Python; asked by `code_trust` (a bar) and
+  `trust_dialog` (layer 2, a dialog).
+- `bounded_line` — a line read from a connection, up to a limit.
+- `jpeg_size` — the progressive JPEG files too large to decode.
 - `xml_text` — the visible text of one XML line (tags removed, entities
   decoded) with a match moved onto it, NULL when the match is in markup
   (Canvas notes searched in their text).
@@ -1848,7 +1856,7 @@ Layers, from bottom to top
   project and command, open tabs synchronized before each request, results
   with byte columns; FALSE when no server serves the tab (callers then use
   the index). A server starts only in a project the user agreed to
-  (`lsp_trust`, layer 1: `trust.ini`); else `ServerTrustNeeded` has
+  (`project_trust`, layer 1: `trust.ini`); else `ServerTrustNeeded` has
   `code_trust` ask in a bar above the tabs. Every request goes out through one function; a new one goes
   in its own module with `code_intel_request()` (raw result, params built
   once the server is known; docs/code-nav.md, "Adding a request"). `code_help` — help cards (`GtkPopover` parented to the tab

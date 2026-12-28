@@ -20,6 +20,9 @@ pub struct TaskDef {
     pub shell: bool,
     /// the main document of a LaTeX task, or None
     pub tex_root: Option<Vec<u8>>,
+    /// argv lets the latexmkrc of the project run its programs: the command
+    /// that leaves it out, for the projects that may not; else None
+    pub without_rc: Option<Vec<Vec<u8>>>,
 }
 
 impl TaskDef {

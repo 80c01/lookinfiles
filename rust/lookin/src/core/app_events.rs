@@ -74,7 +74,7 @@ pub enum AppEvent {
     /// A lookinfiles:welcome link of the user guide was followed: open the
     /// Welcome tab (which itself opens the guide)
     ShowWelcome,
-    /// The language server of a project waits for the user's answer (lsp_trust)
+    /// The language server of a project waits for the user's answer (project_trust)
     ServerTrustNeeded,
 }
 

@@ -2,17 +2,19 @@
 //! (code/code_trust.rs): a bar above the text of its editor tabs, which
 //! waits for an answer without stopping the work, and a dialog (command
 //! palette) to answer from the keyboard or to change the answer. The
-//! answers: lsp_trust; without a yes, the index serves the tabs.
+//! answers: project_trust; without a yes, the index serves the tabs.
 
 #![forbid(unsafe_code)]
 
 use crate::code::code_intel::{code_intel_project, code_intel_start, code_intel_stop_project, code_intel_trust};
 use crate::core::app_events::notice;
 use crate::core::app_types::{App, Tab};
+use crate::core::project_trust::Trusted;
 use crate::gettext::tr;
 use crate::glib::printf_s;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::dialog::AppDialog;
+use crate::widgets::trust_dialog::project_trust;
 use gtk4::prelude::*;
 use gtk4::ResponseType;
 use std::rc::Rc;
@@ -27,7 +29,7 @@ fn question(root: &[u8]) -> String {
 /// Keep the answer for the project at root: its server started for the open
 /// tabs, or stopped
 fn answer(app: App, root: &[u8], trusted: bool) {
-    let saved = code_intel_trust(app).borrow_mut().set(root, trusted);
+    let saved = project_trust(app).borrow_mut().set(root, Trusted::LanguageServer, trusted);
     if let Err(e) = saved {
         notice(app, Some(&printf_s(&tr("Answer not saved: %s"), e.message().as_bytes())), false);
     }
@@ -80,7 +82,7 @@ fn bar_new(tab: &Tab) -> gtk4::Box {
 pub fn code_trust_refresh(app: App) {
     for tab in app.editors.open_tabs() {
         let Some(container) = tab.container().and_downcast::<gtk4::Box>() else { continue };
-        let root = code_intel_project(app, &tab).filter(|r| code_intel_trust(app).borrow().get(r).is_none());
+        let root = code_intel_project(app, &tab).filter(|r| code_intel_trust(app, r).is_none());
         let bar = rust_data::<_, gtk4::Box>(&container, BAR_KEY);
         let Some(root) = root else {
             if let Some(bar) = bar {
