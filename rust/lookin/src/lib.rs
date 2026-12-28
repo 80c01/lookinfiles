@@ -369,6 +369,7 @@ pub mod office {
     pub mod pptx_shapes;
     pub mod pptx_theme;
     pub mod rtf;
+    pub mod rtf_reader;
     pub mod sheet_charts;
     pub mod slide_render;
     pub mod spreadsheet;

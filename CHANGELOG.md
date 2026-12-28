@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- RTF documents are shown as pages, as Word ones are: fonts, colours, lists,
+  tables, header and footer; `m` shows their text.
 - Graphviz diagrams are drawn when Graphviz is installed: `.gv` files and the
   `dot` blocks of Markdown, AsciiDoc and reStructuredText documents.
 - Scanned books (`.djvu`) are shown as PDF files are, when DjVuLibre is

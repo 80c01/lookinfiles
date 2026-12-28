@@ -789,6 +789,7 @@ impl FileKind {
                 self,
                 FileKind::Document
                     | FileKind::Ole
+                    | FileKind::Rtf
                     | FileKind::Comic
                     | FileKind::Track
                     | FileKind::Layered

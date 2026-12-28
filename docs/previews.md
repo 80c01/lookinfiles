@@ -16,12 +16,11 @@ format.
   badges in links, `file:` URIs; remote pictures are never fetched).
 - HTML and interactive Org-mode (folding, TODO cycling, checkboxes, links).
 - A tagbar of the headings beside Markdown, HTML, Org, Word (`.docx`,
-  `.doc`: Heading N styles and outline levels; in their text view),
+  `.doc`, `.rtf`: Heading N styles and outline levels; in their text view),
   OpenDocument and EPUB
   previews, the bookmarks of PDF documents, and the symbols of source code
   (built-in scanner: C family, Python, Shell, JavaScript / TypeScript, Go,
   Rust, Lua, Ruby, Makefile) (`o` or `Ctrl+K Ctrl+O`).
-  Not RTF (no headings in its HTML).
 - Images (shown at once when arrowing through photos: the neighbours are decoded ahead; EXIF orientation, camera, exposure, date and GPS details, zoom with
   `+` / `-` / `0` or `Ctrl+wheel`), PDF documents (poppler), PostScript, TeX DVI and DjVu (converted to PDF), video and audio
   with player controls.
@@ -370,7 +369,7 @@ every common format to L3 and never leave one below L1.
 | Fonts | L3 | `font_info` |
 | Word `.docx`: pages (size, margins, header / footer on each page); `m`: text with fonts, colours, paragraph layout, lists, tables, header / footer | L3 | `docx`, `docx_styles`, `doc_writer`, `doc_pages` |
 | OpenDocument `.odt`: pages from the styles (fonts, colours, spacing, lists, tables, pictures, master page); `m`: text (HTML) | L3 | `odt_reader`, `odp_styles`, `doc_pages`, `odf` |
-| RTF | L2 | `rtf` |
+| RTF: its pages, with styles, lists, tables, pictures, the header and the footer; `m` shows the text (footnotes and text boxes are left out) | L3 | `rtf_reader`, `doc_pages` |
 | Word 97-2003 `.doc`: same as `.docx` but pictures; page of the first section (SEPX) (Word 6 / 95: text, L2) | L3 | `doc_reader`, `doc_writer`, `doc_pages` |
 | Excel 97-2003 / 5.0 `.xls` | L3 | `xls_reader`, `spreadsheet`, `table_order`, `preview_table` |
 | PowerPoint `.pptx`: slides drawn with their layout, master and theme | L3 | `pptx`, `pptx_shapes`, `pptx_build`, `slide_render` |

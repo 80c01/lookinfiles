@@ -525,7 +525,7 @@ fn office() {
     let epub = build_fixture("story.epub", FileKind::Ebook);
     assert!(epub.text().contains("Chapter 2. Morning"));
     let rtf = build_fixture("notes.rtf", FileKind::Rtf);
-    assert!(rtf.text().contains("<b>Meeting notes</b>"));
+    assert!(rtf.d().paged && rtf.text().contains("Meeting notes\nRich Text document · Ada Lovelace"));
     let odp = build_fixture("roadmap.odp", FileKind::Presentation);
     assert!(odp.text().contains("OpenDocument presentation · 2 slides"));
     assert_eq!(odp.n_images(), 2);

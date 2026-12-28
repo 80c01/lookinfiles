@@ -30,8 +30,9 @@ use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::markup::graphviz::{graphviz_svg, svg_zoomed};
 use crate::office::office97::office97_preview;
+use crate::office::rtf_reader::rtf_to_preview;
 use crate::office::sheet_charts;
-use crate::office::{comic, docx, epub, fb2, layered, mobi, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::office::{comic, docx, epub, fb2, layered, mobi, odf, odp_reader, odt_reader, pptx, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use crate::preview::track_view::track_view_append;
@@ -215,8 +216,8 @@ impl<'a> Input<'a> {
 
 pub(super) fn build_rtf(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
     let data = input.whole_text()?;
-    let html = rtf::rtf_to_html(&data, MAX_TEXT)?;
-    Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
+    let size = size_text(input.size);
+    Ok(rtf_to_preview(&data, input.name, Some(&size), MAX_TEXT, !input.raw, input.zoom)?)
 }
 
 pub(super) fn build_ebook(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
