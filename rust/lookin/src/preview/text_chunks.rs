@@ -151,6 +151,11 @@ fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
     if line_numbers {
         color_column::set(&view, app.settings.get().color_column);
     }
+    // Nothing to show in this chunk (it starts with a NUL): the view did not
+    // grow, no scroll would ask for the next one
+    if len == 0 {
+        load_next(app);
+    }
 }
 
 /// Read the next chunk in a worker

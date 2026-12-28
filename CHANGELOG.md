@@ -133,6 +133,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The preview of a large file holding NUL bytes could stop loading while
+  scrolling.
 - Editor: only the notes save themselves. The changes of another file were
   written without asking when the preview showed it (a click on its row in the
   explorer), and those of any file of `~/.config` as they were typed.

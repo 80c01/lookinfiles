@@ -302,8 +302,6 @@ fn cuts() {
     start(&f, &path, 0, s.len() as i64, 1, false);
     scroll_end(&f);
     assert!(wait_more(&f, 0));
-    settle(&f);
-    assert_eq!(chars(&f), 5);
     scroll_end(&f);
     assert!(wait_more(&f, 5));
     settle(&f);
@@ -313,6 +311,13 @@ fn cuts() {
     assert!(t.starts_with(b"line\n"));
     assert!(!t.starts_with(b"line\nafter the nul\n"));
     assert!(chars(&f) > 5);
+
+    // A chunk that starts with the NUL has nothing to show: the next one
+    // comes without another scroll (none would be emitted: nothing grew)
+    set_text(&f, b"line\n", 5);
+    start(&f, &path, 5, s.len() as i64, 1, false);
+    emit(&vadj(&f), "value-changed");
+    assert!(wait_more(&f, 5));
     teardown(f);
 }
 
