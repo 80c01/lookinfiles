@@ -313,6 +313,13 @@ fn tree() {
     assert!(build_with(yaml_view_build_tree, &mut part, b"a:\n  b: 1\n  c: 2", true, None, None));
     assert!(part.text().ends_with("▾ a    1 key\n    b  1\n…\n"));
 
+    // A tag or an anchor alone at the end of the text: an empty value
+    for text in ["!t", "&a", "--- !t", "a: !t", "- !t", "a:\n  !t"] {
+        for build in [yaml_view_build, yaml_view_build_tree] {
+            assert!(build_with(build, &mut Doc::new(), text.as_bytes(), false, None, None), "{text}");
+        }
+    }
+
     let mut error = None;
     let mut bad = Doc::new();
     assert!(!build_with(yaml_view_build_tree, &mut bad, &b"a:\n\tb: 1\n"[..9], false, None, Some(&mut error)));

@@ -138,6 +138,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The preview of a YAML file that ends with a tag or an anchor alone (`!tag`)
+  failed.
 - The preview of a large file holding NUL bytes could stop loading while
   scrolling.
 - Editor: only the notes save themselves. The changes of another file were

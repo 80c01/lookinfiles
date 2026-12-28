@@ -498,8 +498,9 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_value(&mut self, line: u32, mut pos: usize, path: &[u8], owner: i32, depth: i32) -> bool {
+        // Nothing after the tag or anchor that ends the text: an empty value
+        let Some(&c) = self.text.get(pos) else { return self.end_of_line(pos) };
         let end = self.line_end(pos);
-        let c = self.text[pos];
         if c == b'|' || c == b'>' {
             let start = pos;
             pos += 1;
