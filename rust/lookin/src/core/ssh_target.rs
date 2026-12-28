@@ -27,7 +27,10 @@ pub struct SshTarget {
 
 impl SshTarget {
     /// A target of a host; `port` 0 is ssh's own choice (22)
+    /// (no host when host or user would be an option of ssh)
     pub fn new(host: &[u8], user: Option<&[u8]>, port: c_int, identity_file: Option<&[u8]>) -> SshTarget {
+        let option = host.starts_with(b"-") || user.is_some_and(|u| u.starts_with(b"-"));
+        let host = if option { b"" } else { host };
         SshTarget {
             host: glib::cstring(host),
             user: glib::cstring(user.unwrap_or_default()),

@@ -3,7 +3,8 @@
 use crate::support::Suite;
 use lookin::core::ssh_target::SshTarget;
 
-pub const SUITE: Suite = Suite { name: "ssh_target", cases: &[("full", full), ("not_set", not_set)], ..Suite::BASE };
+pub const SUITE: Suite =
+    Suite { name: "ssh_target", cases: &[("full", full), ("not_set", not_set), ("options", options)], ..Suite::BASE };
 
 fn full() {
     let t = SshTarget::new(b"srv", Some(b"me"), 2222, Some(b"~/.ssh/k"));
@@ -14,6 +15,13 @@ fn full() {
     assert_eq!(t.destination(), b"me@srv");
     assert_eq!(t.clone(), t);
     assert_ne!(t, SshTarget::new(b"srv", Some(b"me"), 22, Some(b"~/.ssh/k")));
+}
+
+/// A host or a user that ssh would read as an option: no host
+fn options() {
+    for (host, user) in [(&b"-oProxyCommand=x"[..], None), (b"srv", Some(&b"-oProxyCommand=x"[..]))] {
+        assert_eq!(SshTarget::new(host, user, 0, None).destination(), b"");
+    }
 }
 
 /// Empty is not set

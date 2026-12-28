@@ -278,10 +278,7 @@ fn user_shell() -> Vec<u8> {
 /// A remote folder ("~/a b", "/mnt/x") for a remote shell's cd: quoted, the
 /// leading "~" left out of the quotes so that the shell expands it
 fn remote_shell_dir(dir: &[u8]) -> Vec<u8> {
-    let quote = |d: &[u8]| {
-        crate::glib::path_bytes(std::path::Path::new(&gtk4::glib::shell_quote(crate::glib::path_from_bytes(d))))
-            .into_owned()
-    };
+    let quote = crate::core::ssh_session::ssh_session_quote;
     match dir.strip_prefix(b"~/") {
         Some(rest) => [b"~/".as_slice(), &quote(rest)].concat(),
         None => quote(dir),

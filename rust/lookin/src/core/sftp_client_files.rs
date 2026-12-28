@@ -7,6 +7,7 @@ use std::cell::Cell;
 
 const CHUNK: usize = 32768; // bytes per READ / WRITE: what every server takes
 const WINDOW: u32 = 16; // READ / WRITE requests in flight per file
+const ENTRIES_MAX: usize = 2_000_000; // of a folder
 const READ_MAX: u64 = (u32::MAX / 2) as u64; // the most read into memory
 
 /// A call's reply
@@ -37,7 +38,8 @@ impl ListRun {
 
     fn got(mut self, c: &Rc<Core>, reply: Reply<'_>) {
         match reply {
-            Ok(a) if a.kind == SFTP_NAME => match self.add(a.fields) {
+            // A folder without end would fill the memory
+            Ok(a) if a.kind == SFTP_NAME && self.entries.len() < ENTRIES_MAX => match self.add(a.fields) {
                 Ok(()) => self.read(c),
                 Err(e) => self.close(c, Err(e)),
             },
@@ -52,6 +54,9 @@ impl ListRun {
     /// The names of a reply
     fn add(&mut self, mut fields: SftpReader<'_>) -> Result<(), Error> {
         let count = fields.get_u32().unwrap_or_default();
+        if count == 0 {
+            return Err(bad_reply()); // for ever
+        }
         for _ in 0..count {
             let name = fields.get_str().unwrap_or_default().into_bytes();
             fields.get_str(); // the long name
@@ -172,7 +177,7 @@ impl ReadRun {
         s.inflight -= 1;
         match reply {
             Ok(mut a) if a.kind == SFTP_DATA => {
-                let Some(data) = a.fields.get_data().filter(|d| d.len() <= len) else {
+                let Some(data) = a.fields.get_data().filter(|d| !d.is_empty() && d.len() <= len) else {
                     s.err.get_or_insert_with(bad_reply);
                     return None;
                 };

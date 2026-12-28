@@ -7,6 +7,7 @@
 
 use super::super::ssh_channel::{ChannelKind, PtySize};
 use super::*;
+use crate::core::bounded_line::read_line_bounded;
 use crate::glib::{cstring, strcompress, until_nul};
 use std::collections::VecDeque;
 
@@ -442,7 +443,7 @@ impl Conn {
 
     fn read_line(self: &Rc<Self>) {
         let me = Rc::clone(self);
-        self.input.read_line_async(PRIORITY, Some(&self.cancel), move |res| {
+        read_line_bounded(&self.input, LINE_MAX, Some(&self.cancel), move |res| {
             if me.is_closing() {
                 return;
             }
@@ -451,6 +452,7 @@ impl Conn {
                     me.handshake_line(&line);
                     wipe(&mut line); // the ticket
                 }
+                Err(e) if e.matches(gio::IOErrorEnum::MessageTooLarge) => me.refuse("handshake line too long"),
                 _ => {
                     let refusal = me.st.borrow().refusal;
                     match refusal {

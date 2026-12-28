@@ -15,6 +15,13 @@ use std::rc::Rc;
 
 const CHUNK: usize = 16384;
 
+/// The most kept of what a command writes
+const OUTPUT_MAX: usize = 512 << 20;
+
+fn too_long() -> glib::Error {
+    glib::Error::new(gio::IOErrorEnum::MessageTooLarge, &tr("the remote command wrote too much"))
+}
+
 /// What the reads, the write and the close in flight share
 #[derive(Default)]
 struct Run {
@@ -43,6 +50,9 @@ fn read_next(r: &Shared, src: &gio::InputStream, i: usize, cancel: Option<&gio::
                 let more = {
                     let mut run = r2.borrow_mut();
                     run.buf[i].extend_from_slice(&chunk[..n]);
+                    if run.buf[i].len() > OUTPUT_MAX && run.error.is_none() {
+                        run.error = Some(too_long());
+                    }
                     run.error.is_none()
                 };
                 if more {

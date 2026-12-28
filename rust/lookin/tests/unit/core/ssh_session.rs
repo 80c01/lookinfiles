@@ -131,6 +131,8 @@ fn argv() {
 
     let q = ssh_session_quote(b"it's");
     assert_eq!(q, b"'it'\\''s'");
+    // No backslash inside the quotes, where fish reads \\' as a quote
+    assert_eq!(ssh_session_quote(b"x\\';id;#"), b"'x'\\\\''\\'';id;#'");
 }
 
 static MISSING: Mutex<(u32, Option<String>)> = Mutex::new((0, None));

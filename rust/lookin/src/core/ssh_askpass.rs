@@ -3,12 +3,13 @@
 //! prompt (g_strescape()d); the instance answers "OK <answer escaped>" or
 //! "NO".
 
+use crate::core::bounded_line::read_line_bounded;
 use crate::core::ssh_session::ssh_session_set_env;
 pub use crate::core::ssh_target::AskKind;
 use crate::glib;
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib::translate::from_glib_full;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::io::Write;
 use std::ptr::null_mut;
@@ -114,10 +115,41 @@ pub struct Request {
 // The instance: listening
 // ---------------------------------------------------------------------------
 
+/// The most read of a line: a prompt
+const LINE_MAX: usize = 64 * 1024;
+/// The lines come at once: a connection that says nothing is closed
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Cancels after TIMEOUT, unless dropped before
+struct Timeout(Rc<Cell<Option<gtk4::glib::SourceId>>>);
+
+impl Timeout {
+    fn cancelling(cancel: &gio::Cancellable) -> Timeout {
+        let id = Rc::new(Cell::new(None));
+        let (cancel, id2) = (cancel.clone(), id.clone());
+        id.set(Some(gtk4::glib::timeout_add_local_once(TIMEOUT, move || {
+            id2.set(None);
+            cancel.cancel();
+        })));
+        Timeout(id)
+    }
+}
+
+impl Drop for Timeout {
+    fn drop(&mut self) {
+        if let Some(id) = self.0.take() {
+            id.remove();
+        }
+    }
+}
+
 struct Incoming {
     conn: gio::SocketConnection,
     input: gio::DataInputStream,
     line: u32, // lines read
+    cancel: gio::Cancellable,
+    #[allow(dead_code)] // kept until the lines are read
+    timeout: Timeout,
     kind: AskKind,
 }
 
@@ -154,17 +186,18 @@ pub fn ssh_askpass_reply(req: Box<Request>, answer: Option<&CStr>) {
 
 fn read_next(c: Incoming) {
     let input = c.input.clone();
-    input.read_line_utf8_async(gtk4::glib::Priority::DEFAULT, gio::Cancellable::NONE, move |res| on_line(c, res));
+    let cancel = c.cancel.clone();
+    read_line_bounded(&input, LINE_MAX, Some(&cancel), move |res| on_line(c, res));
 }
 
-fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib::Error>) {
-    let line = res.ok().flatten();
+fn on_line(mut c: Incoming, res: Result<Option<Vec<u8>>, gtk4::glib::Error>) {
+    let line = res.ok().flatten().filter(|l| std::str::from_utf8(l).is_ok());
     let token = STATE.with_borrow(|st| st.token.clone());
     let (Some(token), Some(line)) = (token, line) else {
         return; // closed, not UTF-8, or no longer serving
     };
     c.line += 1;
-    let text = line.as_bytes();
+    let text = &line[..];
     if c.line == 1 && !same_secret(text, token.as_bytes()) {
         return;
     }
@@ -179,7 +212,7 @@ fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib:
         read_next(c);
         return;
     }
-    let prompt = glib::cstring(strcompress(&glib::cstring(line.as_bytes())).as_bytes());
+    let prompt = glib::cstring(strcompress(&glib::cstring(&line)).as_bytes());
     drop(line);
     let req = Box::new(Request { conn: c.conn.clone() });
     let kind = c.kind;
@@ -200,7 +233,9 @@ fn on_line(mut c: Incoming, res: Result<Option<gtk4::glib::GString>, gtk4::glib:
 fn on_incoming(conn: &gio::SocketConnection) -> bool {
     let input = gio::DataInputStream::new(&conn.input_stream());
     input.set_newline_type(gio::DataStreamNewlineType::Lf);
-    read_next(Incoming { conn: conn.clone(), input, line: 0, kind: AskKind::Secret });
+    let cancel = gio::Cancellable::new();
+    let timeout = Timeout::cancelling(&cancel);
+    read_next(Incoming { conn: conn.clone(), input, line: 0, cancel, timeout, kind: AskKind::Secret });
     true
 }
 

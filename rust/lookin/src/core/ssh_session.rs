@@ -294,20 +294,9 @@ impl SshTarget {
     }
 }
 
-/// arg quoted for the remote shell (g_shell_quote())
+/// arg quoted for the remote shell
 pub fn ssh_session_quote(arg: &[u8]) -> Vec<u8> {
-    let arg = g::until_nul(arg);
-    let mut out = Vec::with_capacity(arg.len() + 2);
-    out.push(b'\'');
-    for &c in arg {
-        if c == b'\'' {
-            out.extend_from_slice(b"'\\''");
-        } else {
-            out.push(c);
-        }
-    }
-    out.push(b'\'');
-    out
+    g::remote_shell_quote(arg)
 }
 
 /// A launcher of ssh programs. In the child: no controlling terminal (ssh
@@ -577,6 +566,60 @@ impl SshTarget {
     }
 }
 
+/// The most kept of what a command writes
+const OUTPUT_MAX: usize = 512 << 20;
+
+/// What a stream gives until its end, up to OUTPUT_MAX
+async fn read_output(from: Option<gio::InputStream>) -> Result<Vec<u8>, glib::Error> {
+    let mut all = Vec::new();
+    let Some(from) = from else { return Ok(all) };
+    loop {
+        let piece = from.read_bytes_future(64 * 1024, glib::Priority::DEFAULT).await?;
+        if piece.is_empty() {
+            return Ok(all);
+        }
+        all.extend_from_slice(&piece);
+        if all.len() > OUTPUT_MAX {
+            let text = tr("the remote command wrote too much");
+            return Err(glib::Error::new(gio::IOErrorEnum::MessageTooLarge, &text));
+        }
+    }
+}
+
+/// Give input to p and take what it writes until it ends; stopped on an error
+async fn communicate(
+    p: &gio::Subprocess,
+    input: Vec<u8>,
+    cancel: Option<&gio::Cancellable>,
+) -> Result<(Vec<u8>, Vec<u8>), glib::Error> {
+    let context = glib::MainContext::ref_thread_default();
+    let stdin = p.stdin_pipe();
+    // Not an error of the command: it may end without reading its input
+    context.spawn_local(async move {
+        if let Some(stdin) = stdin {
+            let _ = stdin.write_all_future(input, glib::Priority::DEFAULT).await;
+            let _ = stdin.close_future(glib::Priority::DEFAULT).await;
+        }
+    });
+    let err = context.spawn_local(read_output(p.stderr_pipe()));
+    let all = async {
+        let out = read_output(p.stdout_pipe()).await?;
+        let err = err.await.map_err(|_| glib::Error::new(gio::IOErrorEnum::Failed, "stderr"))??;
+        p.wait_future().await?;
+        Ok((out, err))
+    };
+    let result = match cancel {
+        None => all.await,
+        Some(cancel) => gio::CancellableFuture::new(all, cancel.clone())
+            .await
+            .unwrap_or_else(|_| Err(glib::Error::new(gio::IOErrorEnum::Cancelled, "Operation was cancelled"))),
+    };
+    if result.is_err() {
+        p.force_exit();
+    }
+    result
+}
+
 fn all_pipes() -> gio::SubprocessFlags {
     gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE
 }
@@ -596,21 +639,19 @@ impl SshTarget {
             return Ok((glib::Bytes::from_owned(out), status));
         }
         let p = self.spawn_command(command, all_pipes())?;
-        // A pipe needs its bytes, even none: stdin then closed at once
-        let none = glib::Bytes::from_static(b"");
-        match p.communicate(Some(input.unwrap_or(&none)), cancel) {
-            Err(e) => {
-                p.force_exit();
-                Err(e)
-            }
+        let context = glib::MainContext::new();
+        let talk = communicate(&p, input.map_or(Vec::new(), |b| b.to_vec()), cancel);
+        let run = context.with_thread_default(|| context.block_on(talk));
+        match run.unwrap_or_else(|e| Err(glib::Error::new(gio::IOErrorEnum::Failed, &e.message))) {
+            Err(e) => Err(e),
             Ok((out, err)) => {
                 let status = exit_status(&p);
                 if status == 255 || status < 0 {
                     // ssh itself failed
-                    let why = failure_text(err.as_deref().unwrap_or_default(), status);
+                    let why = failure_text(&err, status);
                     return Err(glib::Error::new(gio::IOErrorEnum::Failed, &why));
                 }
-                Ok((out.unwrap_or(none), status))
+                Ok((glib::Bytes::from_owned(out), status))
             }
         }
     }
@@ -691,14 +732,11 @@ impl SshTarget {
         match started {
             Err(e) => fail(e, Box::new(done)),
             Ok(p) => {
-                let p2 = p.clone();
-                p.communicate_async(Some(&glib::Bytes::from(input)), cancel, move |res| {
+                let (input, cancel) = (input.to_vec(), cancel.cloned());
+                glib::spawn_future_local(async move {
+                    let res = communicate(&p, input, cancel.as_ref()).await;
                     done(SshReply::new(match &res {
-                        Ok((out, err)) => Ok((
-                            exit_status(&p2),
-                            out.as_deref().unwrap_or_default(),
-                            err.as_deref().unwrap_or_default(),
-                        )),
+                        Ok((out, err)) => Ok((exit_status(&p), out, err)),
                         Err(e) => Err(e.clone()),
                     }));
                 });
