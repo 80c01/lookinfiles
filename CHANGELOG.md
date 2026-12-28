@@ -187,6 +187,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   compilation: past a tenth of a second the file is written in the background,
   and the tab is marked saved once it is on the disk.
 
+### Security
+
+- A language server on a remote machine can no longer change files of this
+  computer, and any server may only edit files after a command of yours.
+- Showing the state or the changes of a remote repository no longer starts the
+  file monitor, external diff or text conversion programs its configuration
+  names (its `clean` filters may still run).
+- Windows: file names sent by a remote machine can no longer lead out of the
+  folder they are copied to.
+- A remote branch whose name looks like an option is no longer passed to git as
+  one.
+- The size of the file names in the copy of a remote repository is limited.
+- Browser tabs ask before a web page opens another application, and never let
+  one open a `file:` address.
+
 ## [0.6.0] - 2026-11-07
 
 Everything up to 0.6.0, including the first tagged releases (0.1.0 to 0.5.0).
