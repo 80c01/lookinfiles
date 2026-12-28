@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::jpeg_size::jpeg_too_large;
 use gtk4::cairo;
 use gtk4::gdk_pixbuf::{Pixbuf, PixbufLoader};
 use gtk4::glib::Bytes;
@@ -46,6 +47,9 @@ pub fn pixbuf_surface(pix: &Pixbuf) -> Option<cairo::ImageSurface> {
 /// An encoded picture (JPEG, PNG, WebP...) no wider than max_width; None if
 /// it cannot be decoded
 pub fn picture_decode(data: &[u8], max_width: i32) -> Option<PicturePixels> {
+    if jpeg_too_large(data) {
+        return None;
+    }
     let loader = PixbufLoader::new();
     // A JPEG is scaled while it is decoded: much faster
     loader.connect_size_prepared(move |loader, w, h| {

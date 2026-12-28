@@ -13,6 +13,9 @@ use crate::preview::preview_doc::{count_text, DocWriter, OwnedDoc, PreviewFold, 
 /// Limits against damaged files: an object may hold itself
 const MAX_DEPTH: u32 = 64;
 const MAX_ROWS: u32 = 50_000;
+/// Bytes of the keys, the paths and the values shown at most: they may all
+/// name the same object
+const MAX_TEXT: usize = 16 * 1024 * 1024;
 /// Seconds from 1970 to 2001, where the dates start
 const EPOCH_2001: f64 = 978_307_200.0;
 
@@ -24,6 +27,8 @@ struct Plist<'a> {
     top: u64,
     table: u64,
     rows: u32,
+    /// Bytes that may still be shown
+    left: usize,
 }
 
 /// An object: its type and its content
@@ -55,6 +60,7 @@ impl<'a> Plist<'a> {
             top: trailer.u64(16)?,
             table: trailer.u64(24)?,
             rows: 0,
+            left: MAX_TEXT,
         })
     }
 
@@ -144,7 +150,7 @@ impl<'a> Plist<'a> {
         };
         let mut keys = keys;
         for (i, reference) in values.chunks_exact(self.ref_size).enumerate() {
-            if self.rows >= MAX_ROWS || depth >= MAX_DEPTH {
+            if self.rows >= MAX_ROWS || self.left == 0 || depth >= MAX_DEPTH {
                 tree.set_cut(node);
                 return;
             }
@@ -158,6 +164,8 @@ impl<'a> Plist<'a> {
                 None => (i.to_string(), format!("{path}[{i}]")),
             };
             let child = self.object(number(reference));
+            let shown = if let Some(Object::Scalar(text, _)) = &child { text.len() } else { 0 };
+            self.left = self.left.saturating_sub(key.len() + path.len() + shown);
             let kind = match child {
                 Some(Object::Array(_)) => DataKind::Array,
                 Some(Object::Dict(..)) => DataKind::Object,

@@ -136,6 +136,10 @@ mod sqlite {
         }
     }
 
+    /// The memory of all that SQLite holds at most, 512 MB: a query that needs
+    /// more fails
+    const HEAP_LIMIT: &str = "PRAGMA hard_heap_limit=536870912";
+
     /// The current row of a statement
     pub struct Row<'r>(&'r rusqlite::Row<'r>);
 
@@ -148,6 +152,8 @@ mod sqlite {
                     rusqlite::Error::SqliteFailure(_, Some(m)) => Some(m.into()),
                     _ => None,
                 })?;
+            // A view may ask for values of any size
+            let _ = conn.query_row(HEAP_LIMIT, [], |_| Ok(()));
             let deadline = Arc::new(AtomicI64::new(0));
             let d = Arc::clone(&deadline);
             let cancel = cancel.cloned();

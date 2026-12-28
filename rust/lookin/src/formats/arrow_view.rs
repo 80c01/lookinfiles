@@ -439,9 +439,26 @@ fn unit_text(v: i64, unit: i16, format: impl Fn(i64, i32) -> Vec<u8>) -> Vec<u8>
     }
 }
 
+/// How many columns a value was found through, and whether it is shown inside
+/// another one
+#[derive(Clone, Copy, Default)]
+struct Depth(u32, bool);
+
+impl Depth {
+    /// Of a value shown inside this one
+    fn inside(self) -> Depth {
+        Depth(self.0 + 1, true)
+    }
+
+    /// Of the value that stands for this one
+    fn behind(self) -> Depth {
+        Depth(self.0 + 1, self.1)
+    }
+}
+
 impl Batches<'_, '_, '_> {
     /// Items from..to of a column between brackets
-    fn items(&self, c: &Column, from: u64, to: u64, depth: u32, out: &mut CellText) -> Option<()> {
+    fn items(&self, c: &Column, from: u64, to: u64, depth: Depth, out: &mut CellText) -> Option<()> {
         out.push(b"[");
         for i in from..to {
             if out.is_cut() {
@@ -455,14 +472,14 @@ impl Batches<'_, '_, '_> {
     }
 
     /// The text of value i; false when it is null
-    fn value(&self, c: &Column, i: u64, depth: u32, out: &mut CellText) -> Option<bool> {
+    fn value(&self, c: &Column, i: u64, depth: Depth, out: &mut CellText) -> Option<bool> {
         let null = |out: &mut CellText| {
-            if depth > 0 {
+            if depth.1 {
                 out.push(b"null");
             }
             Some(false)
         };
-        if depth > MAX_DEPTH || i >= c.len {
+        if depth.0 > MAX_DEPTH || i >= c.len {
             return None;
         }
         let src = &self.src;
@@ -481,7 +498,7 @@ impl Batches<'_, '_, '_> {
             let mut k = u64::try_from(c.buffers[0].int(src, i, *bytes, *signed)?).ok()?;
             for part in self.dictionaries.get(id)? {
                 if k < part.len {
-                    return self.value(part, k, depth + u32::from(depth > 0), out);
+                    return self.value(part, k, depth.behind(), out);
                 }
                 k -= part.len;
             }
@@ -549,17 +566,17 @@ impl Batches<'_, '_, '_> {
             Kind::Fixed(n) => out.push(&format_hex(&fixed(*n)?)),
             Kind::List { wide } => {
                 let (from, to) = c.buffers[0].span(src, i, *wide)?;
-                self.items(&c.children[0], from, to, depth + 1, out)?;
+                self.items(&c.children[0], from, to, depth.inside(), out)?;
             }
             Kind::ListView { wide } => {
                 let bytes = if *wide { 8 } else { 4 };
                 let of = |b: &Buffer| u64::try_from(b.int(src, i, bytes, true)?).ok();
                 let from = of(&c.buffers[0])?;
-                self.items(&c.children[0], from, from.checked_add(of(&c.buffers[1])?)?, depth + 1, out)?;
+                self.items(&c.children[0], from, from.checked_add(of(&c.buffers[1])?)?, depth.inside(), out)?;
             }
             Kind::FixedList(n) => {
                 let from = i.checked_mul(*n as u64)?;
-                self.items(&c.children[0], from, from.checked_add(*n as u64)?, depth + 1, out)?;
+                self.items(&c.children[0], from, from.checked_add(*n as u64)?, depth.inside(), out)?;
             }
             Kind::Map => {
                 let (from, to) = c.buffers[0].span(src, i, false)?;
@@ -570,9 +587,9 @@ impl Batches<'_, '_, '_> {
                         return Some(true);
                     }
                     out.push(if k > from { b", " } else { b"" });
-                    self.value(key, k, depth + 1, out)?;
+                    self.value(key, k, depth.inside(), out)?;
                     out.push(b": ");
-                    self.value(value, k, depth + 1, out)?;
+                    self.value(value, k, depth.inside(), out)?;
                 }
                 out.push(b"}");
             }
@@ -585,7 +602,7 @@ impl Batches<'_, '_, '_> {
                     out.push(if k > 0 { b", " } else { b"" });
                     out.push(child.field.name.as_bytes());
                     out.push(b": ");
-                    self.value(child, i, depth + 1, out)?;
+                    self.value(child, i, depth.inside(), out)?;
                 }
                 out.push(b"}");
             }
@@ -597,7 +614,7 @@ impl Batches<'_, '_, '_> {
                     ids.iter().position(|v| i64::from(*v) == id)?
                 };
                 let at = if *dense { u64::try_from(c.buffers[1].int(src, i, 4, true)?).ok()? } else { i };
-                return self.value(c.children.get(k)?, at, depth + u32::from(depth > 0), out);
+                return self.value(c.children.get(k)?, at, depth.behind(), out);
             }
             Kind::Runs => {
                 let [ends, values] = &c.children[..] else { return None };
@@ -612,7 +629,7 @@ impl Batches<'_, '_, '_> {
                         low = middle + 1;
                     }
                 }
-                return self.value(values, low, depth + u32::from(depth > 0), out);
+                return self.value(values, low, depth.behind(), out);
             }
         }
         Some(true)
@@ -736,7 +753,7 @@ pub fn arrow_read(src: &mut ByteSource, cancellable: Option<&gio::Cancellable>) 
                         for i in 0..n.min((ROWS - t.rows.len()) as u64) {
                             let cell = |c| {
                                 let mut out = CellText::default();
-                                all.value(c, i, 0, &mut out).map(|some| some.then(|| out.finish()))
+                                all.value(c, i, Depth::default(), &mut out).map(|some| some.then(|| out.finish()))
                             };
                             t.rows.push(columns.iter().map(cell).collect::<Option<Vec<_>>>()?);
                         }

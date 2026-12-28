@@ -17,6 +17,10 @@ const MAX_CONTROL: usize = 4 * 1024 * 1024;
 const MAX_HEADER: usize = 32 * 1024 * 1024;
 /// Dependencies and permissions named at most
 const MAX_NAMED: usize = 60;
+/// Bytes of a string of an Android manifest at most, and of all of them: many
+/// may be the same bytes of the file
+const MAX_STRING: usize = 4096;
+const MAX_STRINGS: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackageInfo {
@@ -180,6 +184,7 @@ fn axml_strings(chunk: &[u8]) -> Option<Vec<String>> {
     let (n, flags, start) = (f.u32(8)? as usize, f.u32(16)?, f.u32(20)? as usize);
     let utf8 = flags & 0x100 != 0;
     let mut all = Vec::new();
+    let mut left = MAX_STRINGS;
     for i in 0..n.min(1 << 16) {
         let at = start.checked_add(f.u32(28 + i * 4)? as usize)?;
         let text = if utf8 {
@@ -190,17 +195,18 @@ fn axml_strings(chunk: &[u8]) -> Option<Vec<String>> {
             let two = wide(bytes_at)? == 2;
             let len = if two { ((first & 0x7f) << 8) | f.u8(bytes_at + 1)? as usize } else { first };
             let from = bytes_at + if two { 2 } else { 1 };
-            String::from_utf8_lossy(chunk.get(from..from.checked_add(len)?)?).into_owned()
+            String::from_utf8_lossy(chunk.get(from..from.checked_add(len.min(MAX_STRING))?)?).into_owned()
         } else {
             let first = f.u16(at)? as usize;
             let two = first & 0x8000 != 0;
             let len = if two { ((first & 0x7fff) << 16) | f.u16(at + 2)? as usize } else { first };
             let from = at + if two { 4 } else { 2 };
-            let units = chunk.get(from..from.checked_add(len.checked_mul(2)?)?)?;
+            let units = chunk.get(from..from.checked_add(len.min(MAX_STRING) * 2)?)?;
             char::decode_utf16(units.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])))
                 .map(|c| c.unwrap_or('\u{fffd}'))
                 .collect()
         };
+        left = left.checked_sub(text.len())?;
         all.push(text);
     }
     Some(all)

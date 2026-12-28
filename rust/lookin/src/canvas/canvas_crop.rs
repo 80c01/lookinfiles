@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::jpeg_size::jpeg_file_too_large;
 use crate::gettext::tr;
 use crate::gtk_glue::adopt;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FOCUS_RING};
@@ -88,6 +89,9 @@ pub fn canvas_draw_cropped_image(
     dest_h: i32,
 ) {
     if dest_w <= 0 || dest_h <= 0 {
+        return;
+    }
+    if jpeg_file_too_large(full_path) {
         return;
     }
     let Ok(pb) = Pixbuf::from_file(full_path) else {
@@ -351,6 +355,9 @@ pub fn canvas_crop_dialog_show(
     let (Some(parent), Some(path)) = (parent_window, full_path) else {
         return;
     };
+    if jpeg_file_too_large(path) {
+        return;
+    }
     let Ok(pb) = Pixbuf::from_file(path) else {
         return;
     };

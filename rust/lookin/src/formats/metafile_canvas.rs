@@ -34,6 +34,9 @@ impl Matrix {
     }
 }
 
+/// The most points decoded for the bitmaps of a drawing
+const MAX_POINTS: i64 = 100_000_000;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
     pub family: String,
@@ -110,6 +113,8 @@ pub struct Canvas {
     path_done: String,
     /// Something was drawn
     drawn: bool,
+    /// The points of its bitmaps so far
+    points: i64,
 }
 
 /// A colour of Windows (blue, green, red) as SVG writes it
@@ -439,6 +444,12 @@ impl Canvas {
 
     /// A bitmap of Windows (its header, its colours, its points) in a box
     pub fn bitmap(&mut self, header: &[u8], bits: &[u8], a: Point, size: Point) {
+        // The same bitmap may be drawn any number of times
+        let Some((w, h)) = bitmap_size(header) else { return };
+        self.points += w * h.abs();
+        if self.points > MAX_POINTS {
+            return;
+        }
         let Some(png) = bitmap_png(header, bits) else { return };
         let (x1, y1) = self.map().apply(a);
         let (x2, y2) = self.map().apply((a.0 + size.0, a.1 + size.1));

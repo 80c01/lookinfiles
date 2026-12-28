@@ -101,6 +101,8 @@ fn ps_surface(path: &str, w: f64, h: f64) -> Surface {
     unsafe { Surface::from_raw_full(cairo_ps_surface_create(path.as_ptr(), w, h)) }.expect("a surface")
 }
 
+const DEEP: i32 = 200;
+
 thread_local! {
     /// The folder of the PostScript conversions' cache
     static CACHE: RefCell<String> = const { RefCell::new(String::new()) };
@@ -183,7 +185,11 @@ fn make_pdf(
     }
     if outline {
         let top = add_outline(&s, CAIRO_PDF_OUTLINE_ROOT, "Introduction", "page=1 pos=[0 0]");
-        add_outline(&s, top, "Background", "page=2 pos=[0 0]");
+        // Deeper than what is read
+        let mut below = add_outline(&s, top, "Background", "page=2 pos=[0 0]");
+        for _ in 0..DEEP {
+            below = add_outline(&s, below, "", "page=2 pos=[0 0]");
+        }
         add_outline(&s, CAIRO_PDF_OUTLINE_ROOT, "Group", "uri='https://example.org/'");
         add_outline(&s, CAIRO_PDF_OUTLINE_ROOT, "Results", "page=3 pos=[0 0]");
     }

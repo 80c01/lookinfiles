@@ -8,7 +8,14 @@ use lookin::formats::metafile_canvas::bitmap_pixels;
 pub const SUITE: Suite = Suite {
     name: "metafile",
     display: false,
-    cases: &[("files", files), ("wmf", wmf), ("emf", emf), ("bitmaps", bitmaps), ("damaged", damaged)],
+    cases: &[
+        ("files", files),
+        ("wmf", wmf),
+        ("emf", emf),
+        ("bitmaps", bitmaps),
+        ("repeated", repeated),
+        ("damaged", damaged),
+    ],
     ..Suite::BASE
 };
 
@@ -170,6 +177,22 @@ fn bitmaps() {
     for (w, h) in [(0, 1), (-1, 1), (1, 0), (i32::MAX, i32::MAX), (1, i32::MIN)] {
         assert_eq!(read(&dib(w, h, 24, 0, &[]), &[0; 8]), None);
     }
+}
+
+/// A large bitmap drawn again and again: only the first times
+fn repeated() {
+    const SIDE: i32 = 5000;
+    let ints = |v: &[i32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let header = dib(SIDE, SIDE, 1, 0, &[0, 0xff_ffff]);
+    let bits = vec![0u8; (SIDE as usize).div_ceil(32) * 4 * SIDE as usize];
+    // EMR_STRETCHDIBITS: the box, where the header and the points are
+    let (at, len) = (80, header.len() as i32);
+    let mut args = ints(&[0, 0, 9, 9, 0, 0, 0, 0, SIDE, SIDE, at, len, at + len, bits.len() as i32, 0, 0xcc0020, 9, 9]);
+    args.extend(&header);
+    args.extend(&bits);
+    let record: (u32, &[u8]) = (81, &args);
+    let drawn = |n: usize| svg(&emf_of(&vec![record; n])).matches("<image ").count();
+    assert_eq!((drawn(1), drawn(12)), (1, 4));
 }
 
 fn damaged() {

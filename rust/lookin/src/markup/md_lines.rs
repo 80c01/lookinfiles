@@ -9,6 +9,8 @@ pub const MAX_DEPTH: u32 = 16;
 /// Bytes that the names standing for a text add to a document at most: a
 /// text that names itself, or ten others that do the same, has no end
 pub const MAX_EXPANDED: usize = 1 << 20;
+/// Cells of a table at most: each row has as many as the longest one
+const MAX_CELLS: usize = 1 << 20;
 
 /// A line of Markdown and the source line it comes from
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +67,7 @@ impl MdLines {
     /// A table: the first row is its header
     pub fn table(&mut self, source: usize, rows: &[Vec<String>]) {
         let Some(n) = rows.iter().map(Vec::len).max().filter(|&n| n > 0) else { return };
+        let n = n.min(MAX_CELLS / rows.len()).max(1);
         self.gap(source);
         for (i, row) in rows.iter().enumerate() {
             let cells = (0..n).map(|c| row.get(c).map_or(String::new(), |t| t.replace('|', "\\|").replace('\n', " ")));

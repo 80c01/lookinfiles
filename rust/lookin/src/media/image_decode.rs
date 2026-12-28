@@ -5,6 +5,7 @@
 //! next steps, and at most MAX_RUNNING decodings run at a time.
 
 use crate::core::file_types::{file_extension, is_raw_photo_file};
+use crate::core::jpeg_size::jpeg_file_too_large;
 use crate::core::profile;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
@@ -393,6 +394,10 @@ fn decode(
         d.fmt_upper = Some(text(printf(&tr("%s RAW (embedded preview)"), &[Arg::S(&ext)])));
     } else {
         let file = path_from_bytes(path);
+        if jpeg_file_too_large(&file) {
+            d.error_msg = Some(text(printf(&tr("[ %s: this picture is too large to be shown ]"), &[Arg::S(name)])));
+            return Some(d);
+        }
         let fmt = Pixbuf::file_info(&file).map(|(fmt, w, h)| {
             (file_w, file_h) = (w, h);
             fmt
@@ -777,6 +782,9 @@ pub fn image_decode_whole(path: &[u8]) -> Option<gdk::Texture> {
     if pix.is_none() {
         exif = exif_read_file(path);
         let file = path_from_bytes(path);
+        if jpeg_file_too_large(&file) {
+            return None;
+        }
         if let Some((_, w, h)) = Pixbuf::file_info(&file).filter(|&(_, w, h)| w > 0 && h > 0) {
             let pixels = w as f64 * h as f64;
             pix = if pixels > MAX_DECODED_PIXELS {

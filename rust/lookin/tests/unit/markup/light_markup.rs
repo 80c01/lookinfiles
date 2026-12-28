@@ -22,6 +22,7 @@ pub const SUITE: Suite = Suite {
         ("adoc_inline", adoc_inline),
         ("adoc_tables", adoc_tables),
         ("preview", preview),
+        ("repeated", repeated),
         ("damaged", damaged),
     ],
     ..Suite::BASE
@@ -186,6 +187,23 @@ fn preview() {
     assert!(out.sources.windows(2).all(|w| w[0].line <= w[1].line));
     assert!(light_markup_parse(FileKind::AsciiDoc, b"= T", None, false, None, 0).is_some());
     assert!(light_markup_parse(FileKind::Text, b"= T", None, false, None, 0).is_none());
+}
+
+/// Spaces that are not ASCII, and small documents that stand for huge ones
+fn repeated() {
+    adoc(" a\n\u{a0}b\n", "```\n a\n\u{a0}b\n```");
+    let long = "x".repeat(100_000);
+    let size = |lines: MdLines| lines.0.iter().map(|l| l.text.len()).sum::<usize>();
+    let images = format!(":imagesdir: {long}\n\n{}", "image::a.png[]\n\n".repeat(5_000));
+    assert!(size(asciidoc_to_markdown(&images)) < 4 << 20);
+    let links = format!(".. _t: https://{long}\n\n{}", "t_ ".repeat(50_000));
+    assert!(size(rst_to_markdown(&links)) < 4 << 20);
+    let pictures = format!(".. |t| image:: https://{long}\n\n{}", "|t| ".repeat(50_000));
+    assert!(size(rst_to_markdown(&pictures)) < 4 << 20);
+    let rows = [vec![String::new(); 100_000], vec!["b".to_owned()]].into_iter();
+    let mut table = MdLines::default();
+    table.table(0, &rows.chain((0..100_000).map(|_| vec![String::new()])).collect::<Vec<_>>());
+    assert!(size(table) < 16 << 20);
 }
 
 /// Cut anywhere, repeated, deep: an answer, and soon

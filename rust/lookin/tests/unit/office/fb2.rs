@@ -7,7 +7,7 @@ use lookin::office::fb2::{fb2_file_to_html, fb2_to_html};
 pub const SUITE: Suite = Suite {
     name: "fb2",
     display: false,
-    cases: &[("book", book), ("encoding", encoding), ("damaged", damaged)],
+    cases: &[("book", book), ("encoding", encoding), ("nested", nested), ("damaged", damaged)],
     ..Suite::BASE
 };
 
@@ -53,6 +53,14 @@ fn encoding() {
     data.extend([0xcc, 0xe8, 0xf0]); // "Mir"
     data.extend(b"</book-title></title-info></description><body><p>x</p></body></FictionBook>");
     assert!(html(&data).starts_with("<h1>\u{41c}\u{438}\u{440}</h1>"));
+}
+
+/// Sections inside one another without end: read up to some depth
+fn nested() {
+    let data = ["<FictionBook><body><p>Start</p>", &"<section>".repeat(200_000)].concat();
+    let start = std::time::Instant::now();
+    assert!(html(data.as_bytes()).contains("Start"));
+    assert!(start.elapsed().as_secs() < 5);
 }
 
 fn damaged() {

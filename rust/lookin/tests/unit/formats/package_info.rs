@@ -12,7 +12,14 @@ use lookin::preview::preview_doc::OwnedDoc;
 pub const SUITE: Suite = Suite {
     name: "package_info",
     display: false,
-    cases: &[("deb", deb), ("wheel", wheel), ("rpm", rpm), ("apk", apk), ("damaged", damaged)],
+    cases: &[
+        ("deb", deb),
+        ("wheel", wheel),
+        ("rpm", rpm),
+        ("apk", apk),
+        ("same_string", same_string),
+        ("damaged", damaged),
+    ],
     ..Suite::BASE
 };
 
@@ -168,6 +175,19 @@ fn apk() {
         assert_eq!((i.name.as_str(), i.version.as_str()), ("org.demo", "1.5 (42)"));
         assert_eq!((i.needs.as_str(), i.permissions.as_slice()), ("Android 8.0 (API 26)", &["CAMERA".to_owned()][..]));
     }
+}
+
+/// 65,000 strings of a manifest that are the same bytes
+fn same_string() {
+    let n = 65_000u32;
+    let text = [&[0x9f, 0xff, 0x9f, 0xff][..], &vec![b'a'; 0x1fff]].concat();
+    let start = 28 + n * 4;
+    let words = [0x001c_0001, start + text.len() as u32, n, 0, 0x100, start, 0];
+    let mut pool: Vec<u8> = words.iter().flat_map(|v| v.to_le_bytes()).collect();
+    pool.resize(start as usize, 0);
+    pool.extend(text);
+    let manifest = [&0x0008_0003u32.to_le_bytes()[..], &(pool.len() as u32 + 8).to_le_bytes(), &pool].concat();
+    assert_eq!(apk_parse(&manifest), None);
 }
 
 fn damaged() {

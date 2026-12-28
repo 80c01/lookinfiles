@@ -6,7 +6,13 @@ use lookin::office::mobi::{mobi_to_html, palmdoc_unpack};
 pub const SUITE: Suite = Suite {
     name: "mobi",
     display: false,
-    cases: &[("unpack", unpack), ("book", book), ("huffman", huffman), ("damaged", damaged)],
+    cases: &[
+        ("unpack", unpack),
+        ("book", book),
+        ("huffman", huffman),
+        ("empty_words", empty_words),
+        ("damaged", damaged),
+    ],
     ..Suite::BASE
 };
 
@@ -112,6 +118,21 @@ fn huffman() {
     }
     let d = database(&[header(17480, 1, 9, 0, (2, 2), 0), vec![253, 254], huff, cdic]);
     assert!(html(&d).ends_with("<p>HiHi"), "{}", html(&d));
+}
+
+/// Words that hold one another and never give a text
+fn empty_words() {
+    let mut huff = b"HUFF\0\0\0\x18".to_vec();
+    huff.extend([24u32, 24 + 1024, 0, 0].iter().flat_map(|v| v.to_be_bytes()));
+    huff.extend([0x81u8; 1024].chunks(4).flat_map(|_| [0, 0, 1, 0x81])); // codes of a bit
+    huff.extend([0; 256]);
+    // Two words, both packed: sixteen codes, those of these words
+    let mut cdic = b"CDIC\0\0\0\x10\0\0\0\x02\0\0\0\x01".to_vec();
+    cdic.extend([0, 4, 0, 8, 0, 2, 0x55, 0x55, 0, 2, 0x55, 0x55]);
+    let d = database(&[header(17480, 1, 9, 0, (2, 2), 0), vec![0x55; 64], huff, cdic]);
+    let start = std::time::Instant::now();
+    let _ = mobi_to_html(&d, 1000);
+    assert!(start.elapsed().as_secs() < 20);
 }
 
 fn damaged() {

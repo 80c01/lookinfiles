@@ -5,6 +5,9 @@
 use crate::gettext::tr;
 use crate::glib::{self, Arg};
 use gtk4::gio;
+use gtk4::gio::prelude::{CancellableExt, CancellableExtManual};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// The format converted to PDF
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -117,20 +120,74 @@ fn failed(code: gio::IOErrorEnum, message: Vec<u8>) -> ::glib::Error {
     glib::io_error(code, &message)
 }
 
+/// How long a conversion may take, and the size of the file it may write: a
+/// PostScript file is a program, which may never end
+const MAX_TIME: Duration = Duration::from_secs(120);
+const MAX_OUTPUT: u64 = 1 << 30;
+
+/// Runs f, whose cancellable is cancelled with cancel, or when the tool takes
+/// too long or writes too much; whether it is one of these
+fn watched<T>(
+    output: Option<&[u8]>,
+    time: Duration,
+    cancel: Option<&gio::Cancellable>,
+    f: impl FnOnce(&gio::Cancellable) -> T,
+) -> (T, bool) {
+    let stop = gio::Cancellable::new();
+    let linked = cancel.and_then(|c| {
+        let stop = stop.clone();
+        c.connect_cancelled(move |_| stop.cancel()).map(|id| (c, id))
+    });
+    let (running, done) = mpsc::channel::<()>();
+    let end = Instant::now() + time;
+    let ends = &stop;
+    let result = std::thread::scope(|scope| {
+        let watch = scope.spawn(move || {
+            while let Err(mpsc::RecvTimeoutError::Timeout) = done.recv_timeout(Duration::from_millis(250).min(time)) {
+                let size = output.and_then(stat).map_or(0, |s| s.0 as u64);
+                if Instant::now() >= end || size > MAX_OUTPUT {
+                    ends.cancel();
+                    return true;
+                }
+            }
+            false
+        });
+        let result = f(&stop);
+        drop(running);
+        (result, watch.join().unwrap_or(false))
+    });
+    if let Some((c, id)) = linked {
+        c.disconnect_cancelled(id);
+    }
+    result
+}
+
 /// Runs argv in cwd; with output set, a tool that exits with an error but
 /// wrote that file counts as successful (dvips on a missing figure)
 fn run_tool(
     argv: &[Vec<u8>],
     cwd: &[u8],
     output: Option<&[u8]>,
+    written: &[u8],
+    time: Duration,
     cancel: Option<&gio::Cancellable>,
 ) -> Result<(), ::glib::Error> {
     let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE);
     launcher.set_cwd(glib::path_from_bytes(cwd));
     let args: Vec<std::ffi::OsString> = argv.iter().map(|a| glib::path_from_bytes(a).into_os_string()).collect();
     let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+    #[cfg(target_os = "linux")]
+    launcher.set_child_setup(|| {
+        // Not left running by a crash
+        let _ = nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGTERM);
+    });
     let proc_ = launcher.spawn(&args)?;
-    let (out, err) = match proc_.communicate_utf8(None, cancel) {
+    let (result, too_long) = watched(Some(written), time, cancel, |stop| proc_.communicate_utf8(None, Some(stop)));
+    if too_long {
+        proc_.force_exit();
+        return Err(failed(gio::IOErrorEnum::TimedOut, glib::printf_s(&tr("%s took too long"), &argv[0])));
+    }
+    let (out, err) = match result {
         Ok(r) => r,
         Err(e) => {
             proc_.force_exit();
@@ -195,7 +252,8 @@ pub fn djvu_page_texts(path: &[u8], last_page: i32, cancel: &gio::Cancellable) -
     let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
     let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     let process = gio::Subprocess::newv(&args, flags).ok()?;
-    let Ok((Some(out), _)) = process.communicate(None, Some(cancel)) else {
+    let (result, _) = watched(None, MAX_TIME, Some(cancel), |stop| process.communicate(None, Some(stop)));
+    let Ok((Some(out), _)) = result else {
         process.force_exit();
         return None;
     };
@@ -251,19 +309,19 @@ pub fn ps_convert_to_pdf(
         let ps = [&out[..], b".ps"].concat();
         let _ = std::fs::remove_file(glib::path_from_bytes(&ps)); // a leftover must not pass for this run's output
         let argv = dvips_args(&find_program("dvips").unwrap_or_default(), &abs, &ps, last_page);
-        result = run_tool(&argv, &dir_of_input, Some(&ps), cancel);
+        result = run_tool(&argv, &dir_of_input, Some(&ps), &ps, MAX_TIME, cancel);
         gs_input = ps.clone();
         ps_path = Some(ps);
     }
     if source == PsSource::Djvu {
         let ddjvu = find_program("ddjvu").unwrap_or_default();
-        result = run_tool(&ddjvu_args(&ddjvu, &abs, &part, last_page), &dir_of_input, None, cancel);
+        result = run_tool(&ddjvu_args(&ddjvu, &abs, &part, last_page), &dir_of_input, None, &part, MAX_TIME, cancel);
     } else if result.is_ok() {
         let gs = find_program("gs").unwrap_or_default();
         let lower = abs.to_ascii_lowercase();
         let eps = lower.ends_with(b".eps") || lower.ends_with(b".epsf") || lower.ends_with(b".epsi");
         let argv = gs_args(&gs, &gs_input, &part, eps, if source == PsSource::Dvi { 0 } else { last_page });
-        result = run_tool(&argv, &dir_of_input, None, cancel);
+        result = run_tool(&argv, &dir_of_input, None, &part, MAX_TIME, cancel);
     }
     if let Some(ps) = &ps_path {
         let _ = std::fs::remove_file(glib::path_from_bytes(ps));
@@ -280,4 +338,22 @@ pub fn ps_convert_to_pdf(
         let _ = std::fs::remove_file(glib::path_from_bytes(&part));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tool that never ends is ended
+    #[test]
+    #[cfg(unix)]
+    fn endless() {
+        let argv = [b"/bin/sh".to_vec(), b"-c".to_vec(), b"while :; do :; done".to_vec()];
+        let start = Instant::now();
+        let e = run_tool(&argv, b"/", None, b"/none", Duration::from_millis(100), None).unwrap_err();
+        assert!(e.matches(gio::IOErrorEnum::TimedOut), "{e}");
+        assert!(start.elapsed() < Duration::from_secs(20));
+        let quick = [b"/bin/sh".to_vec(), b"-c".to_vec(), b"exit 0".to_vec()];
+        assert!(run_tool(&quick, b"/", None, b"/none", MAX_TIME, None).is_ok());
+    }
 }

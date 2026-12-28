@@ -17,6 +17,7 @@ pub const SUITE: Suite = Suite {
         ("view", view),
         ("damaged_name", damaged_name),
         ("slow", slow),
+        ("huge_value", huge_value),
         ("wal_not_read", wal_not_read),
         ("real_text", real_text),
     ],
@@ -142,6 +143,23 @@ fn slow() {
         let doc = shown(path.to_str().unwrap(), &TableView::default());
         assert!(doc.text().contains("Stopped after 2 rows"), "{}", doc.text());
         assert!(!doc.text().contains("neither sorted"));
+    }
+}
+
+/// A view that asks for values of nearly 1 GB: an error, not the memory
+fn huge_value() {
+    #[cfg(have_sqlite)]
+    {
+        let path = tmp_dir("sqlite_XXXXXX").join("huge.sqlite");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE t(a); INSERT INTO t VALUES ('kept');
+             CREATE VIEW v AS SELECT zeroblob(900000000) || 'x' AS big;",
+        )
+        .unwrap();
+        drop(db);
+        let doc = shown(path.to_str().unwrap(), &TableView::default());
+        assert!(doc.text().contains("kept") && doc.text().contains("memory"), "{}", doc.text());
     }
 }
 

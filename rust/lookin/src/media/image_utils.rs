@@ -2,6 +2,7 @@
 //! media/image_utils.rs). No AppData.
 #![forbid(unsafe_code)]
 
+use crate::core::jpeg_size::{jpeg_file_too_large, jpeg_too_large};
 use crate::glib::{cstring, map_file, path_from_bytes};
 use crate::gtk_glue::adopt;
 use crate::media::webp_decoder::{webp_is_webp, WebpDecoder};
@@ -42,7 +43,7 @@ pub fn pixbuf_from_rgba(pixels: &[u8], w: i32, h: i32) -> Pixbuf {
 /// Decode an encoded image (PNG, JPEG...) scaled down to max_width pixels
 /// (0: full size); None if it cannot be decoded
 pub fn pixbuf_from_bytes(data: &[u8], max_width: i32) -> Option<Pixbuf> {
-    if data.is_empty() {
+    if data.is_empty() || jpeg_too_large(data) {
         return None;
     }
     let loader = PixbufLoader::new();
@@ -146,6 +147,9 @@ pub fn image_from_file(path: &[u8], max_width: i32) -> Option<Pixbuf> {
                 Ok(n) => len += n,
             }
         }
+    }
+    if jpeg_file_too_large(&file) {
+        return None;
     }
     let pix = match Pixbuf::file_info(&file) {
         Some((_, w, _)) if w > 0 => {

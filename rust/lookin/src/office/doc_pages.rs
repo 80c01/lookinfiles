@@ -9,6 +9,7 @@
 use super::doc_writer::{
     doc_writer_page, DocBlock, DocCell, DocModel, DocPageSetup, DocParagraph, DocRow, DocRun, DocSeg, DocTable,
 };
+use crate::core::jpeg_size::jpeg_too_large;
 use crate::gettext::{ntr, tr};
 use crate::glib;
 use crate::preview::preview_doc::Align;
@@ -106,6 +107,9 @@ fn set_color(cr: &cairo::Context, rgb: u32) {
 /// An encoded picture decoded at the size it is drawn (premultiplied
 /// ARGB): width_px wide (0: its own width at 96 dpi), at most max_px
 fn picture_surface(data: &gtk4::glib::Bytes, width_px: f64, max_px: f64, scale: f64) -> Option<cairo::ImageSurface> {
+    if jpeg_too_large(data) {
+        return None;
+    }
     let max_px = cmax(max_px, 1.0);
     let loader = gdk_pixbuf::PixbufLoader::new();
     loader.connect_size_prepared(move |loader, w, h| {

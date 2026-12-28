@@ -409,7 +409,10 @@ impl Adoc {
     /// The path of a picture, in the folder that :imagesdir: gives
     fn picture(&self, target: &str) -> String {
         match self.attributes.get("imagesdir").filter(|d| !d.is_empty() && url_end(target).is_none()) {
-            Some(dir) if !target.starts_with(['/', '{']) => format!("{}/{target}", dir.trim_end_matches('/')),
+            Some(dir) if !target.starts_with(['/', '{']) && self.expanded.get() < MAX_EXPANDED => {
+                self.expanded.set(self.expanded.get() + dir.len());
+                format!("{}/{target}", dir.trim_end_matches('/'))
+            }
             _ => target.to_owned(),
         }
     }
@@ -785,7 +788,7 @@ impl Adoc {
         let body = &lines[i..i + n];
         let style = info.style.as_str();
         if line.starts_with(' ') || matches!(style, "source" | "listing" | "literal") {
-            let indent = body.iter().map(|l| l.1.len() - l.1.trim_start().len()).min().unwrap_or(0);
+            let indent = body.iter().map(|l| l.1.len() - l.1.trim_start_matches([' ', '\t']).len()).min().unwrap_or(0);
             let code: Vec<&str> = body.iter().map(|l| &l.1[indent..]).collect();
             let language = info.parts.get(1).map_or("", String::as_str);
             out.code(source, if style == "source" { language } else { "" }, &code);

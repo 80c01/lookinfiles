@@ -150,7 +150,7 @@ impl<'a, 's> Stripe<'a, 's> {
             types,
             streams,
             encodings: Proto::parts(&footer, 2).map(|e| (Proto::number(e, 1), Proto::number(e, 2))).collect(),
-            zone: zone.map(|z| gtk4::glib::TimeZone::new(Some(&z))),
+            zone: zone.filter(|z| zone_usable(z)).map(|z| gtk4::glib::TimeZone::new(Some(&z))),
             reads: 0,
         })
     }
@@ -317,6 +317,13 @@ impl<'a, 's> Stripe<'a, 's> {
             _ => return None,
         })
     }
+}
+
+/// The name of a zone ("Europe/Paris"), not the path of a file: GLib would
+/// open it
+fn zone_usable(name: &str) -> bool {
+    let known = |c: char| c.is_ascii_alphanumeric() || "/_+-:".contains(c);
+    !name.starts_with('/') && name.chars().all(known)
 }
 
 /// A time: seconds since 2015 where it was written, nanoseconds whose

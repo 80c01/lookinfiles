@@ -5,8 +5,12 @@ use lookin::formats::arrow_view::arrow_read;
 use lookin::formats::byte_source::ByteSource;
 use lookin::formats::data_table::DataTable;
 
-pub const SUITE: Suite =
-    Suite { name: "arrow_view", display: false, cases: &[("file", file), ("damaged", damaged)], ..Suite::BASE };
+pub const SUITE: Suite = Suite {
+    name: "arrow_view",
+    display: false,
+    cases: &[("file", file), ("damaged", damaged), ("deep", deep)],
+    ..Suite::BASE
+};
 
 fn fixture() -> Vec<u8> {
     std::fs::read("tests/fixtures/preview/trips.arrow").unwrap()
@@ -51,6 +55,13 @@ fn file() {
     for (name, kind, cells) in expected {
         assert_eq!(column(&t, name), (kind.to_owned(), cells.map(str::to_owned).to_vec()), "{name}");
     }
+}
+
+/// Lists in lists, each of two that are the next one: 2^60 values
+fn deep() {
+    let started = std::time::Instant::now();
+    let _ = read(&std::fs::read("tests/fixtures/preview/deep.arrows").unwrap());
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 
 fn damaged() {

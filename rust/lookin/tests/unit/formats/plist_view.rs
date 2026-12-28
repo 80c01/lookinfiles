@@ -7,7 +7,7 @@ use lookin::preview::preview_doc::OwnedDoc;
 pub const SUITE: Suite = Suite {
     name: "plist_view",
     display: false,
-    cases: &[("tree", tree), ("cycle", cycle), ("damaged", damaged)],
+    cases: &[("tree", tree), ("cycle", cycle), ("same_text", same_text), ("damaged", damaged)],
     ..Suite::BASE
 };
 
@@ -16,12 +16,12 @@ fn plist(objects: &[&[u8]]) -> Vec<u8> {
     let mut b = b"bplist00".to_vec();
     let mut offsets = Vec::new();
     for o in objects {
-        offsets.push(b.len() as u8);
+        offsets.extend((b.len() as u32).to_be_bytes());
         b.extend(*o);
     }
     let table = b.len() as u64;
     b.extend(offsets);
-    b.extend([0, 0, 0, 0, 0, 0, 1, 1]);
+    b.extend([0, 0, 0, 0, 0, 0, 4, 1]);
     b.extend((objects.len() as u64).to_be_bytes());
     b.extend(0u64.to_be_bytes());
     b.extend(table.to_be_bytes());
@@ -73,6 +73,18 @@ fn tree() {
 fn cycle() {
     assert!(text_of(&plist(&[&[0xa1, 0]])).is_some());
     assert!(text_of(&plist(&[&[0xa3, 0, 0, 0]])).is_some());
+}
+
+/// Thousands of values that are the same long text: only some are shown
+fn same_text() {
+    let mut long = vec![0x5f, 0x12];
+    long.extend(100_000u32.to_be_bytes());
+    long.resize(100_006, b'a');
+    let mut array = vec![0xaf, 0x11];
+    array.extend(20_000u16.to_be_bytes());
+    array.resize(20_004, 1);
+    let text = text_of(&plist(&[&array, &long])).unwrap();
+    assert!(text.contains("aaaa") && text.len() < 40 << 20, "{}", text.len());
 }
 
 fn damaged() {

@@ -31,6 +31,8 @@ use std::time::{Duration, Instant};
 pub(crate) const MAX_RENDER_PAGES: i32 = 20;
 /// Bookmarks read for the tagbar at most
 const MAX_BOOKMARKS: usize = 2000;
+/// The deepest bookmark read
+const MAX_LEVEL: i32 = 64;
 pub(crate) use crate::core::app_types::PREVIEW_BYTES;
 use crate::widgets::minimap::MINIMAP_TEXTURE_SOURCE;
 const MINIMAP_SOURCE_WIDTH: i32 = 2 * crate::widgets::minimap_render::MINIMAP_WIDTH;
@@ -239,11 +241,13 @@ impl Session {
     ///
     /// # Safety
     /// `iter` a live index iter of this document.
-    unsafe fn read_outline(&self, iter: *mut PopplerIndexIter, level: i32, out: &mut Vec<Mark>) {
+    unsafe fn read_outline(&self, iter: *mut PopplerIndexIter, level: i32, left: &mut usize, out: &mut Vec<Mark>) {
         loop {
-            if out.len() >= MAX_BOOKMARKS {
+            // The entries without a title count too: a loop of them never ends
+            if *left == 0 {
                 return;
             }
+            *left -= 1;
             let action = poppler_index_iter_get_action(iter);
             if !action.is_null() {
                 let mut page = -1;
@@ -268,9 +272,9 @@ impl Session {
                 }
                 poppler_action_free(action);
             }
-            let child = poppler_index_iter_get_child(iter);
+            let child = if level < MAX_LEVEL { poppler_index_iter_get_child(iter) } else { null_mut() };
             if !child.is_null() {
-                self.read_outline(child, level + 1, out);
+                self.read_outline(child, level + 1, left, out);
                 poppler_index_iter_free(child);
             }
             if poppler_index_iter_next(iter) == FALSE {
@@ -288,7 +292,7 @@ impl Session {
                 return None;
             }
             let mut marks = Vec::new();
-            self.read_outline(index, 1, &mut marks);
+            self.read_outline(index, 1, &mut { MAX_BOOKMARKS }, &mut marks);
             poppler_index_iter_free(index);
             Some(marks)
         }

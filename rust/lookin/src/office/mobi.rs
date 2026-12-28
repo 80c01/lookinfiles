@@ -14,6 +14,8 @@ use crate::glib;
 const MAX_IMAGES: usize = 12 * 1024 * 1024;
 /// Text of a record once unpacked at most (they hold 4 KB)
 const MAX_RECORD: usize = 1 << 16;
+/// Words read in a book at most: they may be empty, or hold one another
+const MAX_WORDS: u32 = 1 << 26;
 
 fn damaged() -> ParseError {
     tr("Not a Kindle e-book, or a damaged one").into()
@@ -117,10 +119,12 @@ impl<'a> Huffman<'a> {
         Some(Huffman { short, long, words })
     }
 
-    fn unpack(&self, packed: &[u8], out: &mut Vec<u8>, depth: u32) -> Option<()> {
+    /// None: damaged, or no more words may be read (words: how many still may)
+    fn unpack(&self, packed: &[u8], out: &mut Vec<u8>, depth: u32, words: &mut u32) -> Option<()> {
         let mut left = packed.len() as i64 * 8;
         let mut at = 0usize; // in bits
         while left > 0 && out.len() < MAX_RECORD {
+            *words = words.checked_sub(1)?;
             // The next 32 bits
             let byte = |i: usize| u64::from(packed.get(i).copied().unwrap_or(0));
             let i = at / 8;
@@ -143,7 +147,7 @@ impl<'a> Huffman<'a> {
             if plain {
                 out.extend_from_slice(text);
             } else if depth < 16 {
-                self.unpack(text, out, depth + 1)?;
+                self.unpack(text, out, depth + 1, words)?;
             }
         }
         Some(())
@@ -293,13 +297,14 @@ pub fn mobi_to_html(data: &[u8], max_text: usize) -> Result<(Vec<u8>, MobiInfo),
     };
     let flags = if header >= 228 { f.u16(242).unwrap_or(0) } else { 0 };
     let mut text = Vec::new();
+    let mut words = MAX_WORDS;
     for i in 1..=n_text as usize {
-        let Some(record) = records.get(i).filter(|_| text.len() < max_text) else { break };
+        let Some(record) = records.get(i).filter(|_| text.len() < max_text && words > 0) else { break };
         let record = &record[..record.len() - trailing(record, flags)];
         match (&huffman, packing) {
             (Some(h), _) => {
                 let mut part = Vec::new();
-                h.unpack(record, &mut part, 0);
+                h.unpack(record, &mut part, 0, &mut words);
                 text.append(&mut part);
             }
             (None, 2) => text.append(&mut palmdoc_unpack(record)),

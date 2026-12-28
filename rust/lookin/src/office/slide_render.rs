@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::jpeg_size::jpeg_too_large;
 use crate::formats::picture_pixels::pixbuf_surface;
 use crate::formats::png_encode::{png_encode_xrgb32, PNG_ENCODE_FAST};
 use crate::gettext::tr;
@@ -454,6 +455,9 @@ fn picture_surface(picture: &gtk4::glib::Bytes, want_w: i32, want_h: i32) -> Opt
     let cached = PICTURE_CACHE.with_borrow(|c| c.as_ref().and_then(|m| m.get(&key).cloned()));
     if cached.is_some() {
         return cached;
+    }
+    if jpeg_too_large(bytes) {
+        return None;
     }
     let loader = gdk_pixbuf::PixbufLoader::new();
     // Decode at most at the size drawn: JPEG then scales while decoding

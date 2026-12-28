@@ -256,10 +256,13 @@ impl Rst {
     }
 
     /// `text`_ and text_: a link when its address is known
-    fn reference(&self, text: &str, label: &str) -> String {
-        match self.target(text) {
-            Some(url) => link(label, url),
-            None => label.to_owned(),
+    fn reference(&mut self, text: &str, label: &str) -> String {
+        match self.target(text).map(str::len) {
+            Some(len) if self.expanded <= MAX_EXPANDED => {
+                self.expanded += len;
+                link(label, self.target(text).unwrap_or_default())
+            }
+            _ => label.to_owned(),
         }
     }
 
@@ -403,16 +406,19 @@ impl Rst {
                 let stop = end + 1 + s[end + 1..].bytes().take(2).take_while(|&b| b == b'_').count();
                 let name = &s[i + 1..end];
                 let text = match self.substitutions.get(&normalize(name))? {
-                    Substitution::Image(url) => image(name, url),
-                    Substitution::Text(_) if depth >= MAX_DEPTH || self.expanded > MAX_EXPANDED => return None,
+                    _ if self.expanded > MAX_EXPANDED => return None,
+                    Substitution::Image(url) => {
+                        self.expanded += url.len();
+                        image(name, url)
+                    }
+                    Substitution::Text(_) if depth >= MAX_DEPTH => return None,
                     Substitution::Text(text) => {
                         let text = text.clone();
                         self.expanded += text.len() + 1;
                         self.inline(&text, depth + 4)
                     }
                 };
-                let url = (stop > end + 1).then(|| self.target(name)).flatten();
-                Some((stop, url.map_or(text.clone(), |url| link(&text, url))))
+                Some((stop, if stop > end + 1 { self.reference(name, &text) } else { text }))
             }
             '_' if rest.starts_with("_`") => {
                 let end = close(i + 2, "`")?;
@@ -439,8 +445,8 @@ impl Rst {
                 let ends = char_at(rest, word.len()).is_none_or(|c| !c.is_alphanumeric());
                 match word.len() - name.len() {
                     1 if ends => {
-                        let url = self.target(name)?;
-                        Some((i + word.len(), link(&escape(name), url)))
+                        self.target(name)?;
+                        Some((i + word.len(), self.reference(name, &escape(name))))
                     }
                     2 if ends => {
                         let url = self.anonymous.pop_front()?;

@@ -10,6 +10,8 @@ use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use std::collections::HashMap;
 
+/// Elements inside one another at most: the names of all of them are looked at
+const MAX_DEPTH: usize = 256;
 const MAX_BOOK: usize = 64 * 1024 * 1024;
 /// Bytes of pictures shown at most, as they are in the file
 const MAX_IMAGES: usize = 16 * 1024 * 1024;
@@ -116,6 +118,9 @@ fn escape(text: &str) -> String {
 impl MarkupHandler for Book {
     fn start(&mut self, name: &[u8], attrs: &[(&[u8], &[u8])]) -> MarkupFlow {
         let name = xml_local(name);
+        if self.open.len() >= MAX_DEPTH {
+            return MarkupFlow::Stop;
+        }
         let body = self.within(b"body");
         self.open.push(name.to_vec());
         if self.within(b"title-info") {
