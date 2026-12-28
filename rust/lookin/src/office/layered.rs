@@ -307,7 +307,7 @@ pub fn psd_picture(
             _ => (p(0), p(0), p(0)),
         };
         let a = if shown > colours { p(colours) } else { 255 };
-        let pre = |v: u8| (u32::from(v) * u32::from(a) / 255);
+        let pre = |v: u8| u32::from(v) * u32::from(a) / 255;
         out.extend(((u32::from(a) << 24) | (pre(r) << 16) | (pre(g) << 8) | pre(b)).to_ne_bytes());
     }
     Some(PicturePixels { data: Bytes::from_owned(out), width: ow as i32, height: oh as i32, stride: ow as i32 * 4 })
