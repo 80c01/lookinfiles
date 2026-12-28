@@ -719,10 +719,16 @@ fn pages_edges() {
     let cut = value_text(&s, emoji.as_bytes()).unwrap();
     assert_eq!(cut.chars().count(), 201);
     assert!(cut.ends_with("\u{1F600}…"));
-    // Decimals: leading sign bytes dropped down to 8; 9 significant: hex
-    let dec = ParquetNode { type_length: 9, logical: PARQUET_LOGICAL_DECIMAL, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
+    // Decimals: leading sign bytes dropped down to 16; 17 significant: hex
+    let dec =
+        ParquetNode { type_length: 17, logical: PARQUET_LOGICAL_DECIMAL, ..node_of(PARQUET_FIXED_LEN_BYTE_ARRAY) };
     check_value(&dec, b"\x00\x00\x00\x00\x00\x00\x00\x01\x00", "256");
-    check_value(&dec, b"\x01\x00\x00\x00\x00\x00\x00\x00\x00", "0x010000000000000000");
+    check_value(&dec, b"\x01\x00\x00\x00\x00\x00\x00\x00\x00", "18446744073709551616");
+    let far = ParquetNode { scale: i32::MAX, logical: PARQUET_LOGICAL_DECIMAL, ..node_of(PARQUET_INT32) };
+    check_value(&far, &7i32.to_ne_bytes(), "7e-2147483647");
+    let min = [&[0x80][..], &[0; 15]].concat();
+    check_value(&dec, &min, "-170141183460469231731687303715884105728");
+    check_value(&dec, &[&[0][..], &min].concat(), "0x0080000000000000000000000000000000");
 
     // A file: "PAR1", one v1 data page of two PLAIN strings "" and "x"
     const PAGE: [u8; 30] = [

@@ -13,11 +13,16 @@ pub const MILLIS: i32 = 0;
 pub const MICROS: i32 = 1;
 pub const NANOS: i32 = 2;
 
-fn format_decimal(magnitude: u64, negative: bool, scale: i32) -> Vec<u8> {
+fn format_decimal(magnitude: u128, negative: bool, scale: i32) -> Vec<u8> {
     let digits = magnitude.to_string().into_bytes();
     let mut s: Vec<u8> = if negative { b"-".to_vec() } else { Vec::new() };
     if scale <= 0 {
         s.extend_from_slice(&digits);
+        return s;
+    }
+    if scale as usize > CELL_MAX_CHARS {
+        // No file has such a scale, but a damaged one: gigabytes of zeroes
+        s.extend_from_slice(format!("{magnitude}e-{scale}").as_bytes());
         return s;
     }
     let (nd, scale) = (digits.len(), scale as usize);
@@ -35,7 +40,7 @@ fn format_decimal(magnitude: u64, negative: bool, scale: i32) -> Vec<u8> {
 
 /// v with scale digits after the point
 pub fn format_signed_decimal(v: i64, scale: i32) -> Vec<u8> {
-    format_decimal(v.unsigned_abs(), v < 0, scale)
+    format_decimal(v.unsigned_abs().into(), v < 0, scale)
 }
 
 /// "0x00ff…"
@@ -189,19 +194,20 @@ pub fn format_text(b: &[u8]) -> Vec<u8> {
     s.into_bytes()
 }
 
-/// A big-endian two's complement decimal of up to 8 significant bytes
+/// A big-endian two's complement decimal of up to 16 significant bytes
 pub fn format_be_decimal(b: &[u8], scale: i32) -> Vec<u8> {
     let negative = !b.is_empty() && b[0] & 0x80 != 0;
     let mut skip = 0;
-    while skip + 8 < b.len() && b[skip] == if negative { 0xFF } else { 0x00 } {
+    while skip + 16 < b.len() && b[skip] == if negative { 0xFF } else { 0x00 } {
         skip += 1;
     }
-    if b.len() - skip > 8 {
-        return format_hex(b);
+    if b.len() - skip > 16 || (skip > 0 && (b[skip] & 0x80 != 0) != negative) {
+        return format_hex(b); // more than an i128 holds
     }
-    let mut v = if negative { u64::MAX } else { 0 };
+    let mut v = if negative { u128::MAX } else { 0 };
     for &x in &b[skip..] {
-        v = (v << 8) | x as u64;
+        v = (v << 8) | u128::from(x);
     }
-    format_signed_decimal(v as i64, scale)
+    let v = v as i128;
+    format_decimal(v.unsigned_abs(), v < 0, scale)
 }
