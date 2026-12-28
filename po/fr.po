@@ -15533,6 +15533,117 @@ msgid_plural "%s failed"
 msgstr[0] "%s en échec"
 msgstr[1] "%s en échec"
 
+msgctxt "file kind"
+msgid "Arrow"
+msgstr "Arrow"
+
+msgctxt "file kind"
+msgid "Avro"
+msgstr "Avro"
+
+msgctxt "file kind"
+msgid "ORC"
+msgstr "ORC"
+
+msgctxt "file kind"
+msgid "HDF5"
+msgstr "HDF5"
+
+msgid "Not an Arrow file, or a damaged one"
+msgstr "Ce n’est pas un fichier Arrow, ou il est endommagé"
+
+msgid "Feather files of the first version cannot be read"
+msgstr "Les fichiers Feather de la première version ne peuvent pas être lus"
+
+msgid "Arrow files of big-endian computers cannot be read"
+msgstr "Les fichiers Arrow des ordinateurs gros-boutistes ne peuvent pas être lus"
+
+msgid "The file is cut or damaged after these rows."
+msgstr "Le fichier est coupé ou endommagé après ces lignes."
+
+msgid "Not an Avro file, or a damaged one"
+msgstr "Ce n’est pas un fichier Avro, ou il est endommagé"
+
+msgid "empty"
+msgstr "vide"
+
+#, c-format
+msgid "blocks of %s"
+msgstr "blocs de %s"
+
+msgid "shown above"
+msgstr "affiché plus haut"
+
+#, c-format
+msgid "named type: %s"
+msgstr "type nommé : %s"
+
+msgid "Not an HDF5 file, or a damaged one"
+msgstr "Ce n’est pas un fichier HDF5, ou il est endommagé"
+
+msgid "Storage"
+msgstr "Stockage"
+
+msgid "First values"
+msgstr "Premières valeurs"
+
+msgid "Only the first objects and attributes are shown."
+msgstr "Seuls les premiers objets et attributs sont affichés."
+
+msgid "Attributes"
+msgstr "Attributs"
+
+msgid "Object"
+msgstr "Objet"
+
+msgid "Attribute"
+msgstr "Attribut"
+
+msgid "Not an ORC file, or a damaged one"
+msgstr "Ce n’est pas un fichier ORC, ou il est endommagé"
+
+msgid "Apache Avro"
+msgstr "Apache Avro"
+
+msgid "Apache Arrow"
+msgstr "Apache Arrow"
+
+msgid "Apache ORC"
+msgstr "Apache ORC"
+
+msgid "HDF5"
+msgstr "HDF5"
+
+#, c-format
+msgid "%s batch"
+msgid_plural "%s batches"
+msgstr[0] "%s lot"
+msgstr[1] "%s lots"
+
+#, c-format
+msgid "%s block"
+msgid_plural "%s blocks"
+msgstr[0] "%s bloc"
+msgstr[1] "%s blocs"
+
+#, c-format
+msgid "%s dataset"
+msgid_plural "%s datasets"
+msgstr[0] "%s jeu de données"
+msgstr[1] "%s jeux de données"
+
+#, c-format
+msgid "%s group"
+msgid_plural "%s groups"
+msgstr[0] "%s groupe"
+msgstr[1] "%s groupes"
+
+#, c-format
+msgid "%s stripe"
+msgid_plural "%s stripes"
+msgstr[0] "%s bande"
+msgstr[1] "%s bandes"
+
 #~ msgid "Applied as you choose it"
 #~ msgstr "Appliqué dès que vous le choisissez"
 

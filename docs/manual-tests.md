@@ -89,3 +89,6 @@ Tested on small generated files (`tests/fixtures/preview`) only:
 - [ ] A `.rpm`, `.whl` and `.apk` as published: name, version, dependencies.
 - [ ] A `.fb2` in Russian, a `.mobi` and a `.azw3` with pictures (some are packed
       with Huffman codes), one protected by DRM.
+- [ ] A large `.parquet`, `.arrow`, `.orc` or `.avro` of a real tool (Spark, pandas):
+      it opens at once, the first rows are right.
+- [ ] A NetCDF 4 file and a MATLAB 7.3 `.mat`: the tree, the attributes.
