@@ -12,7 +12,7 @@ use crate::support::display::no_display;
 use crate::support::editor::{list_set, tab_new};
 use crate::support::gui::{all_of, buffer_text, capture_key, click_of, label_text, last};
 use crate::support::mode_state::{part, Planted};
-use crate::support::{gdk_key, gdk_mods};
+use crate::support::{gdk_key, gdk_mods, poll};
 use crate::support::{set_contents, setenv, text, tmp_dir, Suite};
 use gtk4::gdk::ffi as gd;
 use gtk4::pango::EllipsizeMode;
@@ -665,10 +665,11 @@ fn save() {
     w.tab.watch_record(); // as opened from it: no conflict
     buf(w).set_modified(true);
     assert!(key(w, gd::GDK_KEY_s, gd::GDK_CONTROL_MASK));
+    // (a write slower than the editor's patience ends a little later)
+    assert!(poll(|| !buf(w).is_modified()));
     let want = buffer_text(buf(w), false);
     let want_file = format!("{want}\n");
     assert_eq!(std::fs::read_to_string(&path).expect("saved"), want_file);
-    assert!(!buf(w).is_modified());
     editor_watch_free(w.app);
     w.app.editors.tabs.borrow_mut().clear();
     let _ = std::fs::remove_file(&path);
