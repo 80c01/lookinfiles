@@ -10,7 +10,7 @@
 use crate::code::lsp_protocol::{
     lsp_frame_bytes, lsp_language_id, lsp_map_paths, lsp_message_parse, lsp_notification, lsp_params_cancel,
     lsp_params_did_change, lsp_params_did_close, lsp_params_did_open, lsp_params_initialize, lsp_parse_capabilities,
-    lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader,
+    lsp_reply, lsp_request, LspCapabilities, LspMessage, LspReader, LspWorkspaceEdit,
 };
 use crate::formats::json_view::JsonValue;
 use crate::glib;
@@ -21,7 +21,10 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsStr;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long after a command of the user the server may ask for edits
+const COMMAND_EDITS: Duration = Duration::from_secs(120);
 
 const READ_CHUNK: usize = 65536;
 const EXIT_DELAY_MS: u64 = 2000;
@@ -83,6 +86,7 @@ struct Inner {
     writer: Rc<Writer>,
     documents: RefCell<BTreeMap<Vec<u8>, Document>>,
     map: Option<(Vec<u8>, Vec<u8>)>, // a server on a remote machine: the folder seen here, and there
+    command_at: Cell<Option<Instant>>, // when the user last ran one of its commands
 }
 
 /// A language server client (a handle: the server shuts down when the last
@@ -350,6 +354,7 @@ impl LspClient {
             }),
             documents: RefCell::new(BTreeMap::new()),
             map: map.map(|(l, r)| (l.to_vec(), r.to_vec())),
+            command_at: Cell::new(None),
         });
         inner.writer.client.replace(Rc::downgrade(&inner));
         let c = LspClient(inner);
@@ -384,6 +389,22 @@ impl LspClient {
         } else {
             None
         }
+    }
+
+    /// Whether the server may make edit: one on a remote machine changes the
+    /// files of that machine only, never those here
+    pub fn may_edit(&self, edit: &LspWorkspaceEdit) -> bool {
+        self.0.map.as_ref().is_none_or(|(here, _)| edit.inside(here))
+    }
+
+    /// The user runs a command of the server: it may ask for edits
+    pub fn command_started(&self) {
+        self.0.command_at.set(Some(Instant::now()));
+    }
+
+    /// Whether an edit the server asks for can come from a command of the user
+    pub fn command_recent(&self) -> bool {
+        self.0.command_at.get().is_some_and(|t| t.elapsed() < COMMAND_EDITS)
     }
 
     /// The project root, as seen here

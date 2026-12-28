@@ -495,18 +495,24 @@ impl LspClient {
             }
             Func::Rename(f) => {
                 let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
-                f(app, tab, edit.as_ref());
+                f(app, tab, edit.filter(|e| self.may_edit(e)).as_ref());
             }
             Func::TextEdits(f) => {
                 let edits = if answered { lsp_parse_text_edits(result) } else { None };
                 f(app, tab, answered, edits.as_deref(), utf8);
             }
             Func::CodeActions(f) => {
-                let actions = if answered { lsp_parse_code_actions(result) } else { None };
+                let mut actions = if answered { lsp_parse_code_actions(result) } else { None };
+                for a in actions.iter_mut().flatten() {
+                    a.edit.take_if(|e| !self.may_edit(e));
+                }
                 f(app, tab, actions.as_deref(), utf8);
             }
             Func::CodeAction(f) => {
-                let action = if answered { lsp_parse_code_action(result) } else { None };
+                let mut action = if answered { lsp_parse_code_action(result) } else { None };
+                if let Some(a) = &mut action {
+                    a.edit.take_if(|e| !self.may_edit(e));
+                }
                 f(app, tab, action.as_ref(), utf8);
             }
             Func::Result(f) => f(app, tab, result, utf8),
@@ -897,15 +903,18 @@ pub fn code_intel_resolve_action(
 pub fn code_intel_execute_command(app: App, tab: &Tab, command: &[u8], arguments: Option<&[u8]>) -> bool {
     let Some(s) = server_with(app, tab, IntelState::Ready, Capability::ExecuteCommand) else { return false };
     let params = lsp_params_execute_command(command, arguments);
+    s.command_started();
     send_to(app, tab, &s, "workspace/executeCommand", &params, Func::None) > 0
 }
 
-/// workspace/applyEdit (after a command): applied to the tabs and files
+/// workspace/applyEdit: applied to the tabs and files, after a command of
+/// the user only, and within what the server may change
 fn on_server_request(app: App, client: &LspClient, msg: &LspMessage) -> Option<Vec<u8>> {
     if msg.method.as_deref() != Some(b"workspace/applyEdit") {
         return None;
     }
-    let Some(edit) = lsp_parse_apply_edit(msg.params()) else { return Some(b"{\"applied\":false}".to_vec()) };
+    let edit = lsp_parse_apply_edit(msg.params()).filter(|e| client.command_recent() && client.may_edit(e));
+    let Some(edit) = edit else { return Some(b"{\"applied\":false}".to_vec()) };
     code_edits_apply(app, &edit, client.utf8_positions(), None);
     Some(b"{\"applied\":true}".to_vec())
 }

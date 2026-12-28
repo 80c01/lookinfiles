@@ -6,7 +6,8 @@ use lookin::code::lsp_client::ClientState;
 use lookin::code::lsp_client::{LspClient, LspResponseFunc};
 use lookin::code::lsp_protocol::{
     lsp_params_completion, lsp_params_position, lsp_params_rename, lsp_params_workspace_symbol, lsp_parse_completions,
-    lsp_parse_hover, lsp_parse_locations, lsp_parse_symbols, lsp_parse_workspace_edit, LspMessage,
+    lsp_parse_hover, lsp_parse_locations, lsp_parse_symbols, lsp_parse_workspace_edit, LspFileEdits, LspMessage,
+    LspWorkspaceEdit,
 };
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
@@ -288,6 +289,13 @@ fn mapped() {
     wait_for(|| get(&ctx, |x| x.answers) == 1);
     assert_eq!(get(&ctx, |x| x.state), ClientState::Ready);
     assert_eq!(c.root(), Some(root.as_bytes())); // as seen here
+                                                 // It changes the files of its machine, not those here
+    let edit = |path: &str| LspWorkspaceEdit { files: vec![LspFileEdits { path: path.into(), edits: Vec::new() }] };
+    assert!(c.may_edit(&edit(&doc)));
+    assert!(!c.may_edit(&edit("/home/me/.bashrc")));
+    assert!(!c.command_recent());
+    c.command_started();
+    assert!(c.command_recent());
 }
 
 /// Freed while a message is being written: the server still gets it, then

@@ -362,6 +362,27 @@ fn rename() {
     let fe = &ws.files[0];
     assert_path(&fe.path, "/p/b.c");
     assert_eq!(fe.edits[0].new_text, "baz");
+
+    // Inside a folder: every file, whatever its URI hides
+    let inside = |uris: &[&str]| {
+        let edits = uris.iter().map(|u| {
+            format!(
+                "\"{u}\":[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\
+                 \"end\":{{\"line\":0,\"character\":0}}}},\"newText\":\"x\"}}]"
+            )
+        });
+        let edits = edits.collect::<Vec<_>>().join(",");
+        let m = parse(&format!("{{\"id\":4,\"result\":{{\"changes\":{{{edits}}}}}}}"));
+        let ws = lsp_parse_workspace_edit(m.result()).unwrap();
+        assert_eq!(ws.files.len(), uris.len());
+        ws.inside(b"/run/m")
+    };
+    assert!(inside(&["file:///run/m/a.c", "file:///run/m/d/../b.c"]));
+    assert!(!inside(&["file:///home/me/.bashrc"]));
+    assert!(!inside(&["file:///run/m/a.c", "file:///home/me/.bashrc"]));
+    assert!(!inside(&["file:///run/m/../x.c"]));
+    assert!(!inside(&["file:///run/m/%2e%2e/x.c"]));
+    assert!(!inside(&["file:///run/mx/a.c"]));
 }
 
 fn map_paths() {

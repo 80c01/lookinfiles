@@ -20,6 +20,7 @@ use crate::support::editor::{buffer, buffer_tab, list_push, list_remove, tab_tex
 use crate::support::{cstr, fake_lsp, set_contents, setenv, tmp_dir, Suite};
 use gtk4::prelude::*;
 use lookin::code::code_diag::{code_diag_file, code_diag_known, code_diag_shutdown, code_diag_store};
+use lookin::code::code_intel::code_intel_execute_command;
 use lookin::code::code_intel::IntelState;
 use lookin::code::code_intel::{
     code_intel_attach, code_intel_byte_index, code_intel_cancel, code_intel_code_actions, code_intel_completion,
@@ -55,7 +56,7 @@ thread_local! {
 
 const CAPS: &str = concat!(
     "{\"name\":\"Fake Server\",\"capabilities\":{\"definitionProvider\":true,\"completionProvider\":{},",
-    "\"codeActionProvider\":true,\"foldingRangeProvider\":true}}"
+    "\"codeActionProvider\":true,\"executeCommandProvider\":{\"commands\":[\"fix\"]},\"foldingRangeProvider\":true}}"
 );
 
 fn init() {
@@ -287,12 +288,21 @@ fn server() {
     let (_, params) = fake_lsp::wait("textDocument/codeAction", 1);
     assert!(params.contains("\"diagnostics\":[]"));
 
-    // The server's edit applied; a bad one refused
-    fake_lsp::send(&format!(
-        "{{\"id\":77,\"method\":\"workspace/applyEdit\",\"params\":{{\"edit\":{{\"changes\":{{\
+    // The server's edit refused when the user ran no command, applied after
+    // one; a bad one refused
+    let apply = |id: i32| {
+        fake_lsp::send(&format!(
+            "{{\"id\":{id},\"method\":\"workspace/applyEdit\",\"params\":{{\"edit\":{{\"changes\":{{\
          \"file://{p}/main.c\":[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\
          \"line\":0,\"character\":3}}}},\"newText\":\"long\"}}]}}}}}}}}"
-    ));
+        ))
+    };
+    apply(76);
+    fake_lsp::spin_until(|| logged("response 76 {\"applied\":false}"));
+    assert!(tab_text(&w.tab).starts_with("int été"));
+    assert!(code_intel_execute_command(w.app, &w.tab, b"fix", None));
+    fake_lsp::wait("workspace/executeCommand", 0);
+    apply(77);
     fake_lsp::send("{\"id\":78,\"method\":\"workspace/applyEdit\",\"params\":{}}");
     fake_lsp::barrier();
     assert!(tab_text(&w.tab).starts_with("long été"));

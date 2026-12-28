@@ -665,6 +665,15 @@ pub fn lsp_parse_prepare_rename(result: J) -> LspPrepareRename {
 }
 
 impl LspWorkspaceEdit {
+    /// Every file is below dir, its ".." resolved
+    pub fn inside(&self, dir: &[u8]) -> bool {
+        let dir = glib::path_from_bytes(&glib::canonicalize_filename(dir, None));
+        self.files.iter().all(|f| {
+            let path = glib::path_from_bytes(&glib::canonicalize_filename(&f.path, None));
+            path != dir && path.starts_with(&dir)
+        })
+    }
+
     fn append_edits_for_path(&mut self, path: &[u8], arr: J) {
         if arr.is_null() || kind(arr) != jv::ARRAY {
             return;
