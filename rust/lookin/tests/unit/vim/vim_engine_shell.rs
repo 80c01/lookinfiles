@@ -12,15 +12,25 @@ pub const SUITE: Suite = Suite {
     cases: if cfg!(windows) {
         &[]
     } else {
-        &[("filter", filter), ("failure", failure), ("output", output), ("write_to", write_to)]
+        &[
+            ("filter", filter),
+            ("failure", failure),
+            ("output", output),
+            ("write_to", write_to),
+            ("file_name", file_name),
+        ]
     },
     ..Suite::BASE
 };
 
 #[derive(Default)]
-struct Messages(RefCell<Vec<(String, bool)>>);
+struct Messages(RefCell<Vec<(String, bool)>>, Option<&'static str>);
 
 impl VimHost for Messages {
+    fn file_name(&self) -> Option<Vec<u8>> {
+        self.1.map(|n| n.as_bytes().to_vec())
+    }
+
     fn message(&self, text: &[u8], error: bool) {
         self.0.borrow_mut().push((String::from_utf8_lossy(text).into_owned(), error));
     }
@@ -67,6 +77,23 @@ fn failure() {
     assert_eq!(run("|a", ":!!<CR>").1, "E34: No previous command");
     // The rest of the line does not run, and is part of the command
     check("|a\nb", ":1!exit 1<CR>", "|a\nb");
+}
+
+/// The name of the file is one word of the shell, never a command
+fn file_name() {
+    for name in ["/t/a.c", "/t/a b's $(echo no) `echo no` \"q\" \\ ;x.c"] {
+        let said = |keys: &str| {
+            let host = Rc::new(Messages(RefCell::default(), Some(name)));
+            let e = VimEngine::new(&buffer("|a"), Some(host.clone()));
+            type_keys(&e, keys);
+            let said = host.0.borrow().last().cloned().unwrap_or_default().0;
+            said
+        };
+        assert_eq!(said(":!printf %s %<CR>".replace("%s", "\\%s").as_str()), name);
+        assert_eq!(said(":!printf \\%s \"%\"<CR>"), name);
+        assert_eq!(said(":!printf \\%s '%'<CR>"), name);
+        assert_eq!(said(":!printf \\%s \\\"%<CR>"), format!("\"{name}"));
+    }
 }
 
 fn output() {

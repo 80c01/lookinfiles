@@ -13,14 +13,23 @@ impl VimEngine {
         let fname = self.host_file_name();
         let mut s = Vec::new();
         let mut i = 0;
+        let mut quote = None; // that of the shell around the place reached
         while i < cmd.len() {
             let c = cmd[i];
+            match quote {
+                None if c == b'"' || c == b'\'' => quote = Some(c),
+                Some(q) if q == c => quote = None,
+                _ => {}
+            }
             if c == b'\\' && cmd.get(i + 1) == Some(&b'%') {
                 s.push(b'%');
                 i += 1;
+            } else if c == b'\\' && quote != Some(b'\'') && cmd.get(i + 1).is_some_and(|n| b"\"'\\".contains(n)) {
+                s.extend_from_slice(&cmd[i..i + 2]); // not a quote
+                i += 1;
             } else if c == b'%' {
                 match &fname {
-                    Some(f) if !f.is_empty() => s.extend_from_slice(f),
+                    Some(f) if !f.is_empty() => s.extend(shell_name(f, quote, cfg!(windows))),
                     _ => return Err("E499: Empty file name for '%'".into()),
                 }
             } else {
@@ -29,6 +38,33 @@ impl VimEngine {
             i += 1;
         }
         Ok(s)
+    }
+}
+
+/// A file name as the shell reads it back, whatever its characters: alone, or
+/// inside the quotes that the command already has around it
+fn shell_name(name: &[u8], quote: Option<u8>, windows: bool) -> Vec<u8> {
+    let plain =
+        |c: &u8| c.is_ascii_alphanumeric() || *c >= 128 || b"/._-+,:@=".contains(c) || (windows && b"\\~".contains(c));
+    if name.iter().all(plain) {
+        return name.to_vec();
+    }
+    let escaped = |special: &[u8], with: &[u8]| {
+        let mut out = Vec::new();
+        for &c in name {
+            if special.contains(&c) {
+                out.extend_from_slice(with);
+            }
+            out.push(c);
+        }
+        out
+    };
+    match quote {
+        Some(b'"') if windows => escaped(b"$`", b"\\"),
+        Some(b'"') => escaped(b"$`\"\\", b"\\"),
+        Some(_) => escaped(b"'", b"'\\'"),
+        None if windows => [b"\"", &escaped(b"$`", b"\\")[..], b"\""].concat(),
+        None => [b"'", &escaped(b"'", b"'\\'")[..], b"'"].concat(),
     }
 }
 
