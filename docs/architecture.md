@@ -558,6 +558,8 @@ Layers, from bottom to top
     `orc_view` (the rows of an ORC file; `orc_streams` unpacks its runs),
     `hdf5_view` (the tree of an HDF5 file, whose structure `hdf5_file` reads),
     `metafile` (Windows drawings, EMF and WMF, as SVG; `metafile_canvas` draws),
+    `chart_svg` (charts of Office documents, as SVG), `sheet_charts` (those of
+    a workbook, below its tables),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

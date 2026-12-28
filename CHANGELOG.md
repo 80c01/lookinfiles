@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Charts of Word, PowerPoint and Excel documents are drawn: bars, lines, areas,
+  pies, rings and points.
 - Windows drawings (`.emf`, `.wmf`) are shown, also inside Word, PowerPoint,
   OpenDocument and RTF documents.
 - HDF5 files (`.h5`, `.hdf5`, NetCDF 4, MATLAB 7.3) show the tree of their

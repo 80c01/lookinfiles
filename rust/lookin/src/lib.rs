@@ -341,6 +341,7 @@ pub mod media {
 }
 
 pub mod office {
+    pub mod chart_svg;
     pub mod comic;
     pub mod doc_pages;
     pub mod doc_reader;
@@ -367,6 +368,7 @@ pub mod office {
     pub mod pptx_shapes;
     pub mod pptx_theme;
     pub mod rtf;
+    pub mod sheet_charts;
     pub mod slide_render;
     pub mod spreadsheet;
     pub mod xls_reader;

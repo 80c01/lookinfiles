@@ -360,7 +360,7 @@ every common format to L3 and never leave one below L1.
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
-| Spreadsheets `.xlsx` / `.ods`: all the sheets on one page (10,000 rows in all) or one, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
+| Spreadsheets `.xlsx` / `.ods`: all the sheets on one page (10,000 rows in all) or one, chosen in the bar above; sorted and filtered as a CSV, by the values of the file; the charts of `.xlsx` below | L3 | `spreadsheet`, `sheet_charts`, `chart_svg`, `table_order`, `preview_table` |
 | SQLite (libsqlite3, optional): all the tables and views on one page or one, sorted and filtered as a spreadsheet (rows read for at most 5 seconds) | L3 | `sqlite_view`, `table_order`, `preview_table` |
 | Apache Parquet: first rows, schema, row groups, metadata (ZSTD pages with libzstd, optional) | L3 | `parquet_view`, `parquet_meta`, `parquet_pages` |
 | NumPy arrays `.npy`, `.npz`: type, shape, first values | L3 | `numpy_view`, `byte_source` |
@@ -427,7 +427,10 @@ dump (13.7 % before the preview work). Most of the rest are TeX font metrics
   picture per slide in the worker thread (`slide_render`); the speaker notes
   stay text below each picture, so they can be searched. `+` / `-` / `0`
   zoom the pictures (up to 3x: the slides are drawn again at that size,
-  `PreviewInput.zoom`). Charts and
+  `PreviewInput.zoom`). Charts are
+  drawn from the values saved beside them (`chart_svg`: bars, lines, areas,
+  pies, rings, points; 3D ones flat; no data labels nor trend lines), the
+  other kinds (radar, surface...) and
   diagrams show as labelled boxes, metafile pictures (EMF, WMF) are drawn
   as SVG (`metafile`), and `.ppt` text keeps the text type the file gives it (LibreOffice
   exports titles as plain text boxes). LibreOffice also writes its default
@@ -454,9 +457,10 @@ dump (13.7 % before the preview work). Most of the rest are TeX font metrics
 
 ### Out of scope
 
-Exact Office page layout, CAD files, Photoshop layers, 3D models, encrypted
+Exact Office page layout, CAD files, 3D models, encrypted
 files (they fall to L1 or L0); Word for DOS / Word 2, Excel 2–4 (not
-compound files); images and charts embedded in Office files; sending or
+compound files); pictures in workbooks, charts of `.xls`, `.ppt`, `.doc` and
+OpenDocument files; sending or
 fetching mail, decrypting S/MIME or PGP (shown as "Encrypted message" with
 the sender and subject), mail client databases (previewed as SQLite).
 

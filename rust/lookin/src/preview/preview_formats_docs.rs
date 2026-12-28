@@ -29,6 +29,7 @@ use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
+use crate::office::sheet_charts;
 use crate::office::{comic, docx, epub, fb2, layered, mobi, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
@@ -262,6 +263,11 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
         w.field(tr("Sheets").as_bytes(), &names.join(" · ".as_bytes()));
     }
     spreadsheet::spreadsheet_append_sheets(&mut w, &book, input.table);
+    let filtered = input.table.is_some_and(|v| !v.filter.trim().is_empty());
+    if !filtered && !cancellable.is_some_and(|c| c.is_cancelled()) {
+        let shown = input.table.and_then(|v| v.sheet).filter(|_| n > 1);
+        sheet_charts::sheet_charts_append(&mut w, input.path_bytes(), shown);
+    }
     drop(w);
     Ok(doc)
 }

@@ -8,6 +8,7 @@
 use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
+use crate::office::chart_svg::chart_read;
 use crate::office::pptx_build::PlaceKind;
 use crate::office::pptx_build::{
     LevelStyle, PShape, PptxTheme, PptxTree, RawCell, RawPara, RawRun, C_COUNT, C_DK1, MAX_LEVELS,
@@ -413,6 +414,16 @@ impl Parse<'_> {
         self.zip.read(part, MAX_PICTURE).ok().and_then(|d| metafile::decodable(part, d)).map(::glib::Bytes::from_owned)
     }
 
+    /// The chart of a graphic frame as a picture of its size
+    fn draw_chart(&mut self, rid: Option<&[u8]>) -> Option<::glib::Bytes> {
+        let part = self.rels.get(rid?)?;
+        let chart = chart_read(self.zip, part, self.theme)?;
+        let theme = self.theme;
+        let (w, h) = (self.cur().shape.w, self.cur().shape.h);
+        let (w, h) = if w > 0.0 && h > 0.0 { (w, h) } else { (480.0, 270.0) };
+        Some(::glib::Bytes::from_owned(chart.to_svg(theme, w, h, 2.0)))
+    }
+
     /// Text style elements inside a pPr / lvlNpPr / rPr (ls receives them)
     fn start_text_style(&mut self, local: &[u8], a: Attrs) -> bool {
         let up1 = self.up(1).to_vec();
@@ -787,6 +798,13 @@ impl Parse<'_> {
                 } else {
                     None
                 };
+            }
+            b"chart" if self.up(1) == b"graphicData" => {
+                if let Some(pic) = self.draw_chart(a.get(b"id")) {
+                    let cur = self.cur();
+                    cur.shape.picture = Some(pic);
+                    cur.label = None;
+                }
             }
             b"tbl" | b"tblPr" | b"tableStyleId" | b"gridCol" | b"tr" | b"tc" | b"tcPr" => {
                 self.start_table_element(local, a)

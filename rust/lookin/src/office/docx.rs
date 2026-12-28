@@ -8,12 +8,15 @@ use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{xml_dirname, xml_resolve};
 use crate::gettext::tr;
 use crate::glib::{self, MarkupFlow, MarkupHandler, StrHashOrder};
+use crate::office::chart_svg::chart_read;
 use crate::office::doc_pages::doc_pages_or_text;
 use crate::office::doc_writer::{DocBuilder, DocModel, DocPageSetup};
 use crate::office::docx_styles::{
     docx_numbering_read, docx_run_property, docx_styles_read, DocxNumbering, DocxParaProps, DocxRunProps, DocxStyles,
     ParaSet,
 };
+use crate::office::pptx_build::PptxTheme;
+use crate::office::pptx_theme::pptx_theme_read;
 use crate::preview::preview_doc::{symbol_text, OwnedDoc};
 
 const MAX_XML: usize = 64 * 1024 * 1024; // DOCX_MAX_XML
@@ -142,6 +145,9 @@ struct DocParse<'a> {
     img_rid: Option<Vec<u8>>,
     img_name: Option<Vec<u8>>,
     img_width: f64, // points
+    img_height: f64,
+    chart_rid: Option<Vec<u8>>,
+    theme: Option<PptxTheme>, // read for the first chart
 
     // Paragraph
     in_p: bool,
@@ -205,6 +211,9 @@ impl<'a> DocParse<'a> {
             img_rid: None,
             img_name: None,
             img_width: 0.0,
+            img_height: 0.0,
+            chart_rid: None,
+            theme: None,
             in_p: false,
             in_ppr: false,
             ppr_skip: 0,
@@ -276,6 +285,10 @@ impl<'a> DocParse<'a> {
     /// Picture: formats the preview cannot decode or too large
     /// ones are named instead
     fn emit_image(&mut self) {
+        if self.chart_rid.is_some() {
+            self.emit_chart();
+            return;
+        }
         let Some(rel) = self.rels.lookup(self.img_rid.as_deref()).filter(|r| !r.external) else {
             return;
         };
@@ -301,6 +314,26 @@ impl<'a> DocParse<'a> {
         self.w.image(image.as_ref(), self.img_width, Some(&name));
     }
 
+    /// Chart: drawn from its values, or named
+    fn emit_chart(&mut self) {
+        let rid = self.chart_rid.take();
+        let Some(rel) = self.rels.lookup(rid.as_deref()).filter(|r| !r.external) else { return };
+        let part = xml_resolve(&self.part_dir, &rel.target);
+        let zip = self.zip;
+        let theme = self.theme.get_or_insert_with(|| {
+            let main = main_part_name(zip).unwrap_or_default();
+            let part = Rels::of_part(zip, &main).part(xml_dirname(&main), b"/theme");
+            pptx_theme_read(zip, part.as_deref())
+        });
+        let width = if self.img_width > 0.0 { self.img_width } else { 432.0 };
+        let height = if self.img_height > 0.0 { self.img_height } else { width * 0.6 };
+        let image = chart_read(zip, &part, theme).map(|c| c.to_svg(theme, width, height, 2.0));
+        self.image_bytes += image.as_ref().map_or(0, Vec::len);
+        let name = self.img_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| b"Chart".to_vec());
+        self.start_pending_cell();
+        self.w.image(image.map(::glib::Bytes::from_owned).as_ref(), width, Some(&name));
+    }
+
     fn start_picture_element(&mut self, name: &[u8], attrs: Attrs) {
         match name {
             b"a:blip" if attr(attrs, b"r:embed").is_some() => {
@@ -309,8 +342,10 @@ impl<'a> DocParse<'a> {
             b"v:imagedata" if attr(attrs, b"r:id").is_some() => self.img_rid = attr(attrs, b"r:id").map(|v| v.to_vec()),
             b"v:shape" if self.img_width <= 0.0 => self.img_width = vml_width(attr(attrs, b"style")),
             b"wp:extent" if attr(attrs, b"cx").is_some() => {
-                self.img_width = glib::ascii_strtod(attr(attrs, b"cx").unwrap_or_default()).0 / EMU_PER_PT
+                self.img_width = glib::ascii_strtod(attr(attrs, b"cx").unwrap_or_default()).0 / EMU_PER_PT;
+                self.img_height = glib::ascii_strtod(attr(attrs, b"cy").unwrap_or_default()).0 / EMU_PER_PT;
             }
+            b"c:chart" => self.chart_rid = attr(attrs, b"r:id").map(|v| v.to_vec()),
             b"wp:docPr" => {
                 let non_empty = |k: &[u8]| attr(attrs, k).filter(|v| !v.is_empty());
                 self.img_name = non_empty(b"descr")
@@ -480,6 +515,8 @@ impl MarkupHandler for DocParse<'_> {
             d.img_rid = None;
             d.img_name = None;
             d.img_width = 0.0;
+            d.img_height = 0.0;
+            d.chart_rid = None;
             return MarkupFlow::Go;
         }
         if name == b"w:sectPr" {
