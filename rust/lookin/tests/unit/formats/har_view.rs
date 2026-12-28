@@ -46,6 +46,10 @@ fn damaged() {
     for bad in ["", "{}", "[1]", r#"{"log":{}}"#, r#"{"log":{"entries":[]}}"#, r#"{"log":{"entries":3}}"#] {
         assert!(har_parse(bad.as_bytes()).is_err(), "{bad}");
     }
+    // Sizes that no file has
+    let huge = r#"{"response":{"content":{"size":1e30}}}"#;
+    let huge = format!(r#"{{"log":{{"entries":[{huge},{huge}]}}}}"#);
+    assert!(har_view_append(&mut OwnedDoc::new().writer(), huge.as_bytes(), None).is_ok());
     let e = har_parse(br#"{"log":{"entries":[{}, 1, {"request":"x","response":[],"time":"a"}]}}"#).unwrap();
     assert!(e.iter().all(|e| e.status == 0 && e.url.is_empty()));
 }

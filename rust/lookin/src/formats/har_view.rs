@@ -68,7 +68,7 @@ pub fn har_view_append(doc: &mut DocWriter, json: &[u8], view: Option<&TableView
     let failed = entries.iter().filter(|e| e.status == 0 || e.status >= 400).count() as u64;
     let mut parts = vec![
         glib::printf_s(&ntr("Network recording · %s request", "Network recording · %s requests", n), &count_text(n)),
-        glib::format_size(entries.iter().filter_map(|e| e.size).sum()),
+        glib::format_size(entries.iter().filter_map(|e| e.size).fold(0, u64::saturating_add)),
     ];
     if failed > 0 {
         parts.push(glib::printf_s(&ntr("%s failed", "%s failed", failed), &count_text(failed)));
