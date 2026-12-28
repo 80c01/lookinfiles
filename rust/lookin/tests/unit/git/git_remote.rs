@@ -8,7 +8,13 @@ use lookin::git::git_utils::FileTracking;
 pub const SUITE: Suite = Suite {
     name: "git_remote",
     display: false,
-    cases: &[("parse", parse), ("branches", branches), ("children", children), ("files", files)],
+    cases: &[
+        ("parse", parse),
+        ("branches", branches),
+        ("checkout", checkout),
+        ("children", children),
+        ("files", files),
+    ],
     ..Suite::BASE
 };
 
@@ -63,6 +69,19 @@ fn branches() {
     let i = &b[2];
     assert_eq!(i.name, "origin/main");
     assert!(i.is_remote);
+}
+
+fn checkout() {
+    let command = |b: &str| git_remote_checkout_command(b.as_bytes()).map(|c| String::from_utf8(c).unwrap());
+    assert_eq!(command("dev").as_deref(), Some("git checkout 'dev' 2>&1"));
+    assert_eq!(
+        command("origin/dev").as_deref(),
+        Some("git checkout 'dev' 2>&1 || git checkout --track 'origin/dev' 2>&1")
+    );
+    // Never an option
+    assert_eq!(command("-f"), None);
+    assert_eq!(command("origin/-f"), None);
+    assert_eq!(command("-x/dev"), None);
 }
 
 fn children() {

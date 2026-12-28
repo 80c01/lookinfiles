@@ -107,9 +107,9 @@ pub fn git_remote_list_branches(dir: &[u8], cancel: Option<&gio::Cancellable>) -
     (status == 0).then(|| git_remote_parse_branches(&out))
 }
 
-/// Check out branch (a remote one, "origin/x": the local x, made to track
-/// it when new) in the repository dir is in; the error message if it fails
-pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutError> {
+/// The command checking out branch; None for a name git would read as an
+/// option ("origin/-f" from a hostile remote: checkout -f drops the changes)
+pub fn git_remote_checkout_command(branch: &[u8]) -> Option<Vec<u8>> {
     let b = glib::until_nul(branch);
     // "origin/x": the local x (git makes it track origin/x when it is new)
     let slash = b.iter().position(|&c| c == b'/');
@@ -117,13 +117,22 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutErro
         Some(s) if s + 1 < b.len() => &b[s + 1..],
         _ => b,
     };
+    if local.starts_with(b"-") || b.starts_with(b"-") {
+        return None;
+    }
     let q_local = quote(local);
     let q_branch = quote(b);
-    let cmd = if slash.is_some() {
+    Some(if slash.is_some() {
         [&b"git checkout "[..], &q_local, b" 2>&1 || git checkout --track ", &q_branch, b" 2>&1"].concat()
     } else {
         [&b"git checkout "[..], &q_local, b" 2>&1"].concat()
-    };
+    })
+}
+
+/// Check out branch (a remote one, "origin/x": the local x, made to track
+/// it when new) in the repository dir is in; the error message if it fails
+pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), CheckoutError> {
+    let Some(cmd) = git_remote_checkout_command(branch) else { return Err(CheckoutError::BranchNotFound) };
     match exec(dir, &cmd, None) {
         Err(e) => Err(CheckoutError::Git(e.message().to_owned())),
         Ok((_, 0)) => Ok(()),
