@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Subtitle files (`.srt`, `.vtt`, `.ass`) are previewed as a table: start,
+  duration and text of each subtitle.
 - Windows programs and libraries (`.exe`, `.dll`...) and macOS ones (Mach-O)
   are previewed: architecture, version details, imported libraries and
   exported functions, instead of a hex dump.

@@ -369,6 +369,9 @@ fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: F
         return FileKind::Xml;
     }
     // A YAML directive: any name
+    if h(start, b"WEBVTT") {
+        return FileKind::Subtitles;
+    }
     if h(start, b"%YAML ") {
         return FileKind::Yaml;
     }
@@ -468,7 +471,8 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
         | FileKind::Yaml
         | FileKind::Diff
         | FileKind::Log
-        | FileKind::Translation => by_name,
+        | FileKind::Translation
+        | FileKind::Subtitles => by_name,
         _ => FileKind::Text,
     }
 }

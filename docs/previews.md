@@ -93,6 +93,8 @@ format.
   per-file summary, logs coloured by level and shown from their end, manual
   pages formatted like `man` (gzipped ones too), calendars (`.ics`), contacts
   (`.vcf`) and `.desktop` entries as cards.
+- Subtitles (SubRip `.srt`, WebVTT `.vtt`, SubStation `.ass` / `.ssa`) as a
+  table: when each starts, how long it stays, its text without the styles.
 - Apache Parquet files (`.parquet`, or any file starting with `PAR1`): the
   first 100 rows as a table, like a data viewer shows them (dates,
   timestamps, decimals, UUIDs and lists as their values; nulls named),
@@ -297,6 +299,7 @@ every common format to L3 and never leave one below L1.
 | XML (`.xml`, `.xsd`, `.csproj`, `.plist`, `.rss`... or an XML declaration): the same | L3 | `xml_view`, `preview_folding`, `preview_location` |
 | TOML (`.toml`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile`): as written, tables and multi-line arrays folding, headers in the tagbar | L3 | `toml_view`, `text_outline`, `preview_folding`, `preview_location` |
 | YAML (`.yaml`, `.yml`, `.cff`, `.clang-format`... or a `%YAML` directive): as written, mappings and sequences folding, keys in the tagbar | L3 | `yaml_view`, `text_outline`, `preview_folding`, `preview_location` |
+| Subtitles `.srt`, `.vtt`, `.ass`, `.ssa`: table of start, duration and text | L3 | `subtitle_view` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

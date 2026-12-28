@@ -184,6 +184,9 @@ fn detect_binary() {
     assert_eq!(detect("Main.class", b"\xCA\xFE\xBA\xBE\0\0\0\x3D"), FileKind::Class);
     assert_eq!(detect("unknown", b"\xCA\xFE\xBA\xBE\0\0\0\x3D"), FileKind::Class);
     assert_eq!(from_name("App.class"), FileKind::Class);
+    assert_eq!(detect("film.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"), FileKind::Subtitles);
+    assert_eq!(detect("cues", b"WEBVTT\n\n"), FileKind::Subtitles);
+    assert!(FileKind::Subtitles.is_text());
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

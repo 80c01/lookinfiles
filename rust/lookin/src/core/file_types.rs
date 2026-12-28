@@ -56,10 +56,11 @@ pub enum FileKind {
     Parquet,
     Pe,
     MachO,
+    Subtitles,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 43] = [
+    pub const ALL: [FileKind; 44] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -103,6 +104,7 @@ impl FileKind {
         FileKind::Parquet,
         FileKind::Pe,
         FileKind::MachO,
+        FileKind::Subtitles,
     ];
 }
 
@@ -425,6 +427,10 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("efi", FileKind::Pe),
     ("mui", FileKind::Pe),
     ("dylib", FileKind::MachO),
+    ("srt", FileKind::Subtitles),
+    ("vtt", FileKind::Subtitles),
+    ("ass", FileKind::Subtitles),
+    ("ssa", FileKind::Subtitles),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -554,6 +560,7 @@ impl FileKind {
                 | FileKind::Rtf
                 | FileKind::Mail
                 | FileKind::Translation
+                | FileKind::Subtitles
         )
     }
 
@@ -602,6 +609,7 @@ impl FileKind {
             FileKind::Parquet => nc("file kind", "Parquet"),
             FileKind::Pe => nc("file kind", "Windows Program"),
             FileKind::MachO => nc("file kind", "macOS Program"),
+            FileKind::Subtitles => nc("file kind", "Subtitles"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -728,7 +736,8 @@ impl FileKind {
             | FileKind::Translation
             | FileKind::Calendar
             | FileKind::Contact
-            | FileKind::Certificate => FileFamily::Code,
+            | FileKind::Certificate
+            | FileKind::Subtitles => FileFamily::Code,
             _ => FileFamily::Other,
         }
     }
