@@ -217,6 +217,7 @@ fn detect_binary() {
     assert_eq!(detect("a.bin", b"ARROW1\0\0\xFF"), FileKind::Arrow);
     assert_eq!(detect("a.arrows", b"\xFF\xFF\xFF\xFF\x10\0"), FileKind::Arrow);
     assert_eq!(detect("a.orc", b"ORC\x01"), FileKind::Orc);
+    assert_eq!(detect("a.nc", b"\x89HDF\r\n\x1A\n\0"), FileKind::Hdf5);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

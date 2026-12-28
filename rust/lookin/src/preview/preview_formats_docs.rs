@@ -16,9 +16,9 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::geo_track::{geo_parse_json, geo_parse_xml, GeoData};
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    arrow_view, avro_view, bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, har_view, macho_info,
-    man_view, model_info, notebook, numpy_view, orc_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view,
-    pyc_info, shortcut_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
+    arrow_view, avro_view, bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, har_view, hdf5_view,
+    macho_info, man_view, model_info, notebook, numpy_view, orc_view, parquet_view, pcap_info, pe_info, playlist_view,
+    plist_view, pyc_info, shortcut_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -678,6 +678,13 @@ pub(super) fn build_orc(input: &Input, cancellable: Option<&gio::Cancellable>) -
     let mut body = OwnedDoc::new();
     orc_view::orc_view_append(&mut body.writer(), input.path_bytes(), cancellable)?;
     Ok(input.titled_body(tr("Apache ORC").as_bytes(), &body))
+}
+
+/// HDF5: the tree of its objects
+pub(super) fn build_hdf5(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    let mut body = OwnedDoc::new();
+    hdf5_view::hdf5_append(&mut body.writer(), ByteSource::open(input.path_bytes())?, cancellable)?;
+    Ok(input.titled_body(tr("HDF5").as_bytes(), &body))
 }
 
 // --- Subtitles ---

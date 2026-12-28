@@ -74,6 +74,10 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(0, b"ORC") && by_name == FileKind::Orc {
         return FileKind::Orc;
     }
+    // HDF5, at the start or after a block of the user (MATLAB 7.3)
+    if h(0, b"\x89HDF\r\n\x1A\n") || h(512, b"\x89HDF\r\n\x1A\n") {
+        return FileKind::Hdf5;
+    }
     // A comic book is an archive of pictures, known by its name
     if by_name == FileKind::Comic
         && (h(0, b"PK\x03\x04") || h(0, b"Rar!\x1A\x07") || h(0, b"7z\xBC\xAF\x27\x1C") || h(257, b"ustar"))

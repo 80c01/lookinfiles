@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- HDF5 files (`.h5`, `.hdf5`, NetCDF 4, MATLAB 7.3) show the tree of their
+  groups and datasets, with types, shapes, first values and attributes.
 - Apache ORC files (`.orc`) show their first rows, their schema and their
   metadata.
 - Apache Arrow and Feather files (`.arrow`, `.feather`, `.arrows`) show their

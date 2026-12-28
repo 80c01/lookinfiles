@@ -556,6 +556,7 @@ Layers, from bottom to top
     the files of records), `cell_text` (their dates, decimals... as text),
     `arrow_view` (the rows of an Arrow or Feather file),
     `orc_view` (the rows of an ORC file; `orc_streams` unpacks its runs),
+    `hdf5_view` (the tree of an HDF5 file, whose structure `hdf5_file` reads),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

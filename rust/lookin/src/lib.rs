@@ -576,6 +576,8 @@ pub mod formats {
     pub mod geo_track;
     pub mod gettext_view;
     pub mod har_view;
+    pub mod hdf5_file;
+    pub mod hdf5_view;
     pub mod hex_dump;
     pub mod json_view;
     pub mod log_view;

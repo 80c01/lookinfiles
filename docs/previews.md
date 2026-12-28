@@ -142,6 +142,9 @@ format.
 - Arrow and Feather files: the number of rows, the first 100, the schema, the
   metadata. Of a large file, only the parts that hold these rows are read.
 - ORC files: the number of rows, the first 100, the schema, the metadata.
+- HDF5 files (also NetCDF 4 and MATLAB 7.3): the tree of the groups and of the
+  datasets with their type, shape, compression and first values (not of those
+  stored in blocks), the attributes.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -350,6 +353,7 @@ every common format to L3 and never leave one below L1.
 | Apache Avro `.avro`: first records, schema, metadata (deflate, snappy, zstd) | L3 | `avro_view`, `data_table` |
 | Apache Arrow `.arrow`, Feather `.feather`, streams `.arrows`: first rows, schema, metadata (LZ4, zstd); not the first version of Feather | L3 | `arrow_view`, `data_table` |
 | Apache ORC `.orc`: first rows, schema, metadata (zlib, snappy, LZ4, zstd; not LZO) | L3 | `orc_view`, `orc_streams`, `data_table` |
+| HDF5 `.h5`, `.hdf5`, NetCDF 4, MATLAB 7.3: groups, datasets, attributes, first values of the datasets that are not in blocks | L2 | `hdf5_view`, `hdf5_file` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
