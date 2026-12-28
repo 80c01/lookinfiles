@@ -767,6 +767,7 @@ impl FileKind {
             FileKind::Iwork => docs::build_layered,
             FileKind::Har => docs::build_har,
             FileKind::Avro => docs::build_avro,
+            FileKind::Arrow => docs::build_arrow,
             _ => return None,
         })
     }

@@ -53,6 +53,11 @@ impl CellText {
         self.text.extend_from_slice(text);
     }
 
+    /// Nothing more is written
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
     pub fn finish(self) -> Vec<u8> {
         self.text
     }

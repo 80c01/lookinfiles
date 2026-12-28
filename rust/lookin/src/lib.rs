@@ -559,6 +559,7 @@ pub mod explorer {
 pub mod formats {
     pub mod archive_extract;
     pub mod archive_listing;
+    pub mod arrow_view;
     pub mod avro_view;
     pub mod bibtex_view;
     pub mod byte_source;

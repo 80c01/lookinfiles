@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Apache Arrow and Feather files (`.arrow`, `.feather`, `.arrows`) show their
+  first rows, their schema and their metadata.
 - Apache Avro files (`.avro`) show their first records, their schema and their
   metadata.
 - FictionBook (`.fb2`) and Kindle (`.mobi`, `.azw`, `.azw3`) e-books are shown

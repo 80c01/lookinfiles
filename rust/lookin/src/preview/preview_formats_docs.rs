@@ -16,8 +16,8 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::geo_track::{geo_parse_json, geo_parse_xml, GeoData};
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    avro_view, bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, har_view, macho_info, man_view,
-    model_info, notebook, numpy_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view, pyc_info,
+    arrow_view, avro_view, bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, har_view, macho_info,
+    man_view, model_info, notebook, numpy_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view, pyc_info,
     shortcut_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
@@ -664,6 +664,13 @@ pub(super) fn build_avro(input: &Input, cancellable: Option<&gio::Cancellable>) 
     let mut body = OwnedDoc::new();
     avro_view::avro_view_append(&mut body.writer(), input.path_bytes(), cancellable)?;
     Ok(input.titled_body(tr("Apache Avro").as_bytes(), &body))
+}
+
+/// Apache Arrow and Feather
+pub(super) fn build_arrow(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    let mut body = OwnedDoc::new();
+    arrow_view::arrow_view_append(&mut body.writer(), input.path_bytes(), cancellable)?;
+    Ok(input.titled_body(tr("Apache Arrow").as_bytes(), &body))
 }
 
 // --- Subtitles ---

@@ -305,7 +305,7 @@ pub enum BlockCodec {
 }
 
 impl BlockCodec {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             BlockCodec::Deflate => "DEFLATE",
             BlockCodec::Snappy => "SNAPPY",
