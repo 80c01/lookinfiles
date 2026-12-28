@@ -12267,8 +12267,16 @@ msgstr "Recharger (F5)"
 
 #: src/preview/browser.c:246
 #, c-format
-msgid "Not shown in the tab, opened with the default application: %s"
-msgstr "Non affiché dans l’onglet, ouvert avec l’application par défaut : %s"
+msgid "Address not opened: %s"
+msgstr "Adresse non ouverte : %s"
+
+#: rust/lookin/src/preview/browser.rs
+msgid "Open With Another Application?"
+msgstr "Ouvrir avec une autre application ?"
+
+#: rust/lookin/src/preview/browser.rs
+msgid "The page asks to open this address with another application:"
+msgstr "La page demande à ouvrir cette adresse avec une autre application :"
 
 #: src/preview/browser.c:337
 msgid "This tab has no page to bookmark"

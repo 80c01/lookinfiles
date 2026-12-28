@@ -2,7 +2,7 @@
 //! or the editor area, moved like an editor tab; back / forward / reload
 //! buttons, an address bar and the page (web_view.rs). A page opened in a
 //! new window becomes a new tab, addresses the engine does not show go to
-//! the default application. Each workspace keeps its own browser tabs.
+//! the default application once the user agreed. Each workspace keeps its own browser tabs.
 
 #![forbid(unsafe_code)]
 
@@ -21,10 +21,12 @@ use crate::preview::web_view::{
 };
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css_str;
+use crate::widgets::dialog::{is_open, AppDialog};
 use crate::widgets::focus_route;
 use gtk4::gdk;
 use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::ResponseType;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -48,6 +50,9 @@ struct BrowserTab {
     title: gtk4::Label,
     /// reload_btn shows Stop
     loading: Cell<bool>,
+    /// The user said no to an address for another application: the page
+    /// does not ask again until the user loads an address or reloads
+    refused: Cell<bool>,
 }
 
 thread_local! {
@@ -330,13 +335,17 @@ impl WebViewEvents for BrowserTab {
         });
     }
 
-    /// An address the tab does not show: its application
-    fn external(&self, uri: &[u8], not_shown: bool) {
-        if not_shown {
-            let msg = printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri);
-            notice(self.app, Some(&msg), false);
+    /// An address the tab does not show: its application, once the user
+    /// agreed (a page gets here by itself, without a click). A local file is
+    /// refused: a page beside a program would start it
+    fn external(&self, uri: &[u8], _not_shown: bool) {
+        let window = self.app.frame.window.get();
+        let is_file = uri.get(..5).is_some_and(|s| s.eq_ignore_ascii_case(b"file:"));
+        let text = std::str::from_utf8(uri).ok().filter(|_| !is_file && !self.refused.get());
+        match (text, window) {
+            (Some(text), Some(window)) if !is_open(&window) => self.ask_external(text, &window),
+            _ => notice(self.app, Some(&printf_s(&tr("Address not opened: %s"), uri)), false),
         }
-        launch_external(&self.app.frame.window, uri);
     }
 
     fn notice(&self, message: &[u8]) {
@@ -345,7 +354,39 @@ impl WebViewEvents for BrowserTab {
 }
 
 impl BrowserTab {
+    /// Ask whether uri goes to its application (not waited for: this is
+    /// called by a signal of the engine)
+    fn ask_external(&self, uri: &str, window: &gtk4::Window) {
+        let dlg = AppDialog::new(Some(&tr("Open With Another Application?")), Some(window));
+        dlg.add_button(&tr("_Cancel"), ResponseType::Cancel);
+        dlg.add_button(&tr("_Open"), ResponseType::Ok);
+        dlg.set_default_response(ResponseType::Cancel);
+        let bx = dlg.content_area();
+        bx.set_spacing(8);
+        for text in [&tr("The page asks to open this address with another application:"), uri] {
+            let label = gtk4::Label::new(Some(text));
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+            label.set_max_width_chars(70);
+            label.set_lines(6);
+            label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+            bx.append(&label);
+        }
+        let (app, page, uri) = (self.app, self.page.clone(), uri.to_string());
+        dlg.connect_response(move |dlg, response| {
+            dlg.destroy();
+            if response == ResponseType::Ok {
+                launch_external(&app.frame.window, uri.as_bytes());
+            } else if let Some(bt) = page.upgrade().and_then(|p| tab_of(p.upcast_ref())) {
+                bt.refused.set(true);
+            }
+        });
+        dlg.present();
+    }
+
     fn go_to_address(&self) {
+        self.refused.set(false);
         let Some(uri) = web_address_to_uri(self.entry.text().as_bytes()) else { return };
         let Some(view) = self.view() else { return };
         if !web_view_available() {
@@ -357,6 +398,7 @@ impl BrowserTab {
     }
 
     fn reload_or_stop(&self) {
+        self.refused.set(false);
         let Some(view) = self.view() else { return };
         if view.is_loading() {
             view.stop();
@@ -414,6 +456,7 @@ impl BrowserTab {
             return glib::Propagation::Stop;
         }
         if mods.is_empty() && keyval == gdk::Key::F5 {
+            self.refused.set(false);
             if let Some(view) = self.view() {
                 view.reload();
             }
@@ -508,6 +551,7 @@ fn tab_new(app: App, related: Option<&WebView>) -> (Rc<BrowserTab>, gtk4::Box) {
         label,
         title,
         loading: Cell::new(false),
+        refused: Cell::new(false),
     });
     TABS.with(|t| t.borrow_mut().push(bt.clone()));
     let weak = Rc::downgrade(&bt);

@@ -38,6 +38,7 @@ use lookin::preview::browser::{
     browser_page_uri, browser_workspace_hidden, browser_workspace_removed, browser_workspace_shown,
 };
 use lookin::test_hooks::{CLICK_BUTTON, URI_LAUNCHER_LAUNCH};
+use lookin::widgets::dialog::{dismiss_top, is_open, window_overlay_new, AppDialog};
 use std::cell::{Cell, RefCell};
 
 #[cfg(have_webkit)]
@@ -122,7 +123,7 @@ fn setup() -> Fixture {
     win.set_default_size(800, 400);
     app.frame.window.set(Some(&win));
     let bx = gtk4::Box::new(Orientation::Horizontal, 0);
-    win.set_child(Some(&bx));
+    win.set_child(Some(&window_overlay_new(Some(bx.upcast_ref()))));
     let viewer = viewer_box(app);
     viewer.set_hexpand(true);
     let nb = notebook(app);
@@ -517,13 +518,34 @@ fn windows() {
     load(n, "fake:close");
     assert_eq!(n_pages(nb), 4);
     wait_for(|| n_pages(nb) == 3);
-    // An address for the default application; a file not shown
+    // An address for the default application, a file not shown: once agreed
+    CALLS.with_borrow_mut(String::clear);
+    for uri in ["fake:external", "fake:file"] {
+        load(a, uri);
+        assert!(is_open(&f.win));
+        expect("");
+        let overlay = f.win.child().unwrap();
+        overlay.last_child().and_downcast::<AppDialog>().unwrap().response(gtk4::ResponseType::Ok);
+        assert!(!is_open(&f.win));
+        expect(&format!("[launch {uri}]"));
+    }
+    // A local file: never
+    load(a, "file:///fake");
+    assert!(!is_open(&f.win));
+    expect("[notice Address not opened: file:///fake]");
+    // One question at a time; after a no, none until the page is reloaded
     load(a, "fake:external");
     load(a, "fake:file");
-    expect(
-        "[chrome][rebuilt][launch fake:external][notice Not shown in the tab, opened with the default application: \
-            fake:file][launch fake:file]",
-    );
+    expect("[notice Address not opened: fake:file]");
+    dismiss_top(&f.win);
+    assert!(!is_open(&f.win));
+    load(a, "fake:external");
+    assert!(!is_open(&f.win));
+    expect("[notice Address not opened: fake:external]");
+    click(bar_child(a, 2));
+    load(a, "fake:external");
+    assert!(is_open(&f.win));
+    dismiss_top(&f.win);
     teardown(f);
 }
 

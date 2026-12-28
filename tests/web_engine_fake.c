@@ -6,7 +6,7 @@
  * the view's callbacks are called
  * as the engine would: "changed" after each load (title, address,
  * loading, progress) and each move, and on the addresses fake:create,
- * fake:ready, fake:close, fake:external, fake:file the callback of that
+ * fake:ready, fake:close, fake:external, fake:file, file:///fake the callback of that
  * name (a new window, ready to show, window.close(), an address or a file
  * for the default application). Built three ways by the Makefile:
  * FAKE_ok the table, FAKE_abi a table of another ABI, FAKE_none no table. */
@@ -75,6 +75,8 @@ static void fake_load(GtkWidget* view, const gchar* uri) {
         if (cb->close != NULL) cb->close(e->data);
     } else if (g_strcmp0(uri, "fake:external") == 0 || g_strcmp0(uri, "fake:file") == 0) {
         if (cb->external != NULL) cb->external(e->data, uri, g_strcmp0(uri, "fake:file") == 0);
+    } else if (g_strcmp0(uri, "file:///fake") == 0) {
+        if (cb->external != NULL) cb->external(e->data, uri, TRUE);
     } else {
         changed(view, WEB_ENGINE_URI | WEB_ENGINE_TITLE | WEB_ENGINE_LOADING | WEB_ENGINE_PROGRESS);
     }

@@ -54,6 +54,9 @@ Linux on 2026-12-26: it works. The steps below were not noted one by one.
 - [ ] Open a page, follow a link, go back and forward, reload, zoom.
 - [ ] A link that opens a new window opens a tab.
 - [ ] Close the tab while the page loads; quit with a tab open.
+- [ ] A `mailto:` link asks before the mail program opens; Cancel, then the
+  same link asks again only after a reload. A local page linking to a `.zip`
+  beside it does not open it. The same on Windows, with an `.exe`.
 
 ## 5. Real use, Linux
 
