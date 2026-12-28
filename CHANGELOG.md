@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Bibliographies (BibTeX `.bib`) are previewed as a table of their references,
+  sorted and filtered like a spreadsheet.
 - Windows shortcuts (`.lnk`) show their target, arguments and folder.
 - Binary property lists (`.plist` of macOS and iOS) are shown as a tree of
   keys and values, like the XML ones.

@@ -491,7 +491,8 @@ pub(super) fn detect(name: Option<&[u8]>, head: Option<&[u8]>) -> FileKind {
         | FileKind::Diff
         | FileKind::Log
         | FileKind::Translation
-        | FileKind::Subtitles => by_name,
+        | FileKind::Subtitles
+        | FileKind::Bibliography => by_name,
         _ => FileKind::Text,
     }
 }

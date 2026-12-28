@@ -196,6 +196,7 @@ fn detect_binary() {
     assert_eq!(detect("Info.plist", b"bplist00\xd1\x01\x02"), FileKind::Plist);
     assert_eq!(detect("Info.plist", b"<?xml version=\"1.0\"?><plist/>"), FileKind::Xml);
     assert_eq!(detect("App.lnk", b"\x4C\0\0\0\x01\x14\x02\0\0\0"), FileKind::Shortcut);
+    assert_eq!(detect("refs.bib", b"@book{k, year=1999}\n"), FileKind::Bibliography);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

@@ -14,9 +14,9 @@ use crate::formats::byte_source::ByteSource;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook, numpy_view,
-    parquet_view, pcap_info, pe_info, plist_view, pyc_info, shortcut_info, sqlite_view, subtitle_view, tfm_info,
-    torrent_info, wasm_info,
+    bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook,
+    numpy_view, parquet_view, pcap_info, pe_info, plist_view, pyc_info, shortcut_info, sqlite_view, subtitle_view,
+    tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -567,6 +567,15 @@ pub(super) fn build_comic(input: &Input, cancellable: Option<&gio::Cancellable>)
     }
     comic::comic_preview(input.path_bytes(), input.name, input.page, input.zoom, cancellable)
         .map_err(BuildError::Failed)
+}
+
+// --- Bibliographies ---
+
+pub(super) fn build_bibliography(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let mut doc = OwnedDoc::new();
+    let note = input.truncated_note();
+    bibtex_view::bibtex_view_append(&mut doc.writer(), input.text_bytes(), input.table, note.as_deref())?;
+    Ok(doc)
 }
 
 // --- Subtitles ---

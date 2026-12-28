@@ -751,6 +751,7 @@ impl FileKind {
             FileKind::Comic => docs::build_comic,
             FileKind::Plist => docs::build_plist,
             FileKind::Shortcut => docs::build_shortcut,
+            FileKind::Bibliography => docs::build_bibliography,
             _ => return None,
         })
     }
