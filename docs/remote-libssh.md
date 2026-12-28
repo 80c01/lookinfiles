@@ -135,8 +135,8 @@ The link must never repeat this: one channel's full buffer stops reading
     machine's own settings (host, user, port, identity file) over them.
   - Host key: checked against `~/.ssh/known_hosts`
     (`ssh_session_is_known_server()`); an unknown key is shown with its
-    SHA-256 fingerprint through the existing confirmation prompt (same
-    behaviour as `StrictHostKeyChecking=accept-new` today: a new host is
+    SHA-256 fingerprint through the existing confirmation prompt (as
+    the OpenSSH transport asks: a new host is
     added after a "yes", a **changed** key is refused with ssh's message).
   - Authentication order: agent, public keys (passphrase asked through the
     prompt), keyboard-interactive (each question through the prompt), then

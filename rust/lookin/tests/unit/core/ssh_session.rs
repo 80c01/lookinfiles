@@ -111,7 +111,7 @@ fn argv() {
     assert_eq!(argv.last().unwrap(), "me@srv");
     assert!(has_arg(&argv, "Port=2222"));
     assert!(has_arg(&argv, "IdentityFile=\"/keys/id rsa\""));
-    assert!(has_arg(&argv, "StrictHostKeyChecking=accept-new"));
+    assert!(!has_prefix_arg(&argv, "StrictHostKeyChecking")); // ssh asks, or the user's configuration
     assert!(has_prefix_arg(&argv, "ControlPath="));
     assert!(has_arg(&argv, "ControlMaster=no"));
     assert!(has_arg(&argv, "BatchMode=yes"));

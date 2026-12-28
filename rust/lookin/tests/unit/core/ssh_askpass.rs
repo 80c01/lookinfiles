@@ -3,8 +3,8 @@
 
 use crate::support::{cstr, setenv, unsetenv, Suite};
 use lookin::core::ssh_askpass::{
-    ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_reply, ssh_askpass_request, ssh_askpass_serve,
-    ssh_askpass_stop, AskKind, Request,
+    ssh_askpass_address, ssh_askpass_is_helper, ssh_askpass_kind, ssh_askpass_reply, ssh_askpass_request,
+    ssh_askpass_serve, ssh_askpass_stop, AskKind, Request,
 };
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};
@@ -13,7 +13,7 @@ pub const SUITE: Suite = Suite {
     name: "ssh_askpass",
     display: false,
     // is_helper first: sets variables before any thread
-    cases: &[("is_helper", is_helper), ("roundtrip", roundtrip)],
+    cases: &[("is_helper", is_helper), ("kind", kind), ("roundtrip", roundtrip)],
     ..Suite::BASE
 };
 
@@ -138,6 +138,19 @@ fn roundtrip() {
 
     ssh_askpass_stop();
     assert!(address().is_none());
+}
+
+fn kind() {
+    // As OpenSSH 10.0 writes it, without a hint
+    let host_key = b"The authenticity of host 'srv (10.0.0.1)' can't be established.\n\
+        ED25519 key fingerprint is SHA256:abc.\n\
+        Are you sure you want to continue connecting (yes/no/[fingerprint])? ";
+    assert_eq!(ssh_askpass_kind(None, host_key), AskKind::Confirm);
+    assert_eq!(ssh_askpass_kind(Some(b""), host_key), AskKind::Confirm);
+    assert_eq!(ssh_askpass_kind(None, b"me@srv's password: "), AskKind::Secret);
+    assert_eq!(ssh_askpass_kind(None, b""), AskKind::Secret);
+    assert_eq!(ssh_askpass_kind(Some(b"confirm"), b"Allow use of key?"), AskKind::Confirm);
+    assert_eq!(ssh_askpass_kind(Some(b"none"), b"Confirm user presence"), AskKind::Notice);
 }
 
 fn is_helper() {

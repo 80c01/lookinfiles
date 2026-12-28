@@ -203,9 +203,9 @@ impl SshTarget {
         if let Some(id) = self.identity_file() {
             opts.push(option("IdentityFile", id.to_bytes()));
         }
-        for o in
-            ["ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=20", "StrictHostKeyChecking=accept-new"]
-        {
+        // No StrictHostKeyChecking: the user's ssh configuration, else ssh asks
+        // about an unknown host key (through SSH_ASKPASS)
+        for o in ["ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=20"] {
             opts.push(o.as_bytes().to_vec());
         }
         let sock = if flags.contains(SshArgv::NO_MUX) { None } else { self.control_path() };

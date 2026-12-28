@@ -334,16 +334,23 @@ pub fn ssh_askpass_is_helper(argc: c_int) -> bool {
     argc == 2 && std::env::var_os("LOOKINFILES_ASKPASS").is_some_and(|w| !w.is_empty())
 }
 
+/// What ssh asks for: its hint (SSH_ASKPASS_PROMPT); it gives none for an
+/// unknown host key, told by its "(yes/no" (ssh is not translated)
+pub fn ssh_askpass_kind(hint: Option<&[u8]>, prompt: &[u8]) -> AskKind {
+    match hint {
+        Some(b"confirm") => AskKind::Confirm,
+        Some(b"none") => AskKind::Notice,
+        _ if prompt.windows(7).any(|w| w == b"(yes/no") => AskKind::Confirm,
+        _ => AskKind::Secret,
+    }
+}
+
 /// The helper: asks the instance and prints the answer; args are the
 /// program's (the prompt second)
 pub fn ssh_askpass_helper_main(args: &[&[u8]]) -> c_int {
     let env = |name: &str| std::env::var_os(name).map(|v| glib::path_bytes(std::path::Path::new(&v)).into_owned());
-    let kind = match env("SSH_ASKPASS_PROMPT").as_deref() {
-        Some(b"confirm") => AskKind::Confirm,
-        Some(b"none") => AskKind::Notice,
-        _ => AskKind::Secret,
-    };
     let prompt = args.get(1).copied().unwrap_or_default();
+    let kind = ssh_askpass_kind(env("SSH_ASKPASS_PROMPT").as_deref(), prompt);
     let answer = match ssh_askpass_request(&env("LOOKINFILES_ASKPASS").unwrap_or_default(), kind, prompt) {
         Ok(answer) => answer,
         Err(e) => {

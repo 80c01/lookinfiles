@@ -70,7 +70,8 @@ Layers, from bottom to top
 - `ssh_target` — where ssh connects for a machine: an owned `SshTarget` (host,
   user, port, key), passed by reference to every module below.
 - `ssh_session` — every ssh run goes through the OpenSSH client with the
-  command line of `SshTarget::argv()`: keep-alive, `accept-new` host keys and, except on Windows, a master
+  command line of `SshTarget::argv()`: keep-alive, host keys as the user's ssh
+  configuration says (by default an unknown one is asked about) and, except on Windows, a master
   connection per machine (`SshMaster::start()`, socket
   `app_runtime_dir()/ssh/<pid>-<hash>`) that later ssh runs reuse without a
   new login (SFTP sessions, remote commands, kernels; never a terminal,

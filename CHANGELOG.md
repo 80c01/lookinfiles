@@ -88,6 +88,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Remote machines over OpenSSH: an unknown host key is shown and accepted by you
+  instead of silently (`StrictHostKeyChecking` of your ssh configuration is
+  followed).
 - The language server of a project starts only once you agreed to it, in a bar
   above the text: a server can run programs of the project. The answer is
   remembered for the folder; **Language Server of This Project…** in the command
