@@ -1192,6 +1192,9 @@ Layers, from bottom to top
   in a view cost seconds of signal handlers). `render_markdown_to_buffer()`,
   `render_html_to_buffer()` and `render_orgmode_to_buffer()` do both, for
   the other views.
+  `light_markup` — reStructuredText (`rst`) and AsciiDoc (`asciidoc`) turned
+  into Markdown (`md_lines`: its lines with their source line, its escapes),
+  then parsed as it is; what a name stands for is bounded for a document.
   `markdown_table` — Markdown tables for `markdown`: rows split into cells, a
   grid widget anchored in the view (scrolling horizontally in its own frame
   when wider than the text, as tall as the table at the width it is shown at;

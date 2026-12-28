@@ -8,6 +8,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- reStructuredText (`.rst`) and AsciiDoc (`.adoc`) files are shown rendered, as
+  Markdown is: titles in the tagbar, lists, tables, code, notes, links and
+  pictures; `m` shows their source. A README of these formats is shown in the
+  preview of its folder.
 - Tracks and places (`.gpx`, `.kml`, `.kmz`, `.geojson`) are drawn to scale
   with the profile of the heights, the length, climb, duration and the list of
   the places; `m` shows the tree of the file.

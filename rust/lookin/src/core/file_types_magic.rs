@@ -376,6 +376,8 @@ fn detect_text_format(name: Option<&[u8]>, head: &[u8], start: usize, by_name: F
         by_name,
         FileKind::Markdown
             | FileKind::Org
+            | FileKind::Rst
+            | FileKind::AsciiDoc
             | FileKind::Html
             | FileKind::Csv
             | FileKind::Json

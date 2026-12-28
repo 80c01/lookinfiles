@@ -15,10 +15,12 @@ pub const DIR_SUMMARY_SCAN_LIMIT: u32 = 5000;
 
 const SCAN_LIMIT: u32 = 5000;
 /// The kinds counted as documents
-const DOC_KINDS: [FileKind; 10] = [
+const DOC_KINDS: [FileKind; 12] = [
     FileKind::Markdown,
     FileKind::Html,
     FileKind::Org,
+    FileKind::Rst,
+    FileKind::AsciiDoc,
     FileKind::Pdf,
     FileKind::Document,
     FileKind::Spreadsheet,
@@ -186,13 +188,15 @@ impl DirSummaryEntry {
     }
 }
 
-/// How good a README name is: 4 for README.md... 0 for another name
+/// How good a README name is: 5 for README.md... 0 for another name
 pub fn dir_summary_readme_rank(name: Option<&[u8]>) -> i32 {
     let Some(n) = name else { return 0 };
     let is = |s: &str| n.eq_ignore_ascii_case(s.as_bytes());
     if is("README.md") || is("README.markdown") {
-        4
+        5
     } else if is("README.org") {
+        4
+    } else if is("README.rst") || is("README.adoc") || is("README.asciidoc") {
         3
     } else if is("README") {
         2

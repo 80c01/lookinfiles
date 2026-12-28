@@ -159,9 +159,9 @@ fn rank(name: &str) -> i32 {
 }
 
 fn readme() {
-    assert_eq!(rank("readme.MD"), 4);
-    assert_eq!(rank("README.org"), 3);
-    assert_eq!(rank("README.rst"), 0);
+    assert_eq!(rank("readme.MD"), 5);
+    assert_eq!(rank("README.org"), 4);
+    assert_eq!(rank("README.rst"), 3);
     assert_eq!(rank("notes.md"), 0);
 
     let mut s = new();

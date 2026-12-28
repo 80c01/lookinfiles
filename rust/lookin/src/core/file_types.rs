@@ -65,10 +65,12 @@ pub enum FileKind {
     Bibliography,
     Playlist,
     Track,
+    Rst,
+    AsciiDoc,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 52] = [
+    pub const ALL: [FileKind; 54] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -121,6 +123,8 @@ impl FileKind {
         FileKind::Bibliography,
         FileKind::Playlist,
         FileKind::Track,
+        FileKind::Rst,
+        FileKind::AsciiDoc,
     ];
 }
 
@@ -257,6 +261,7 @@ pub fn is_renderable_file(name: &[u8]) -> bool {
     is_markdown(n)
         || is_html(n)
         || is_org(n)
+        || matches!(file_kind_from_name(name), FileKind::Rst | FileKind::AsciiDoc)
         || is_image(n)
         || is_pdf(n)
         || is_postscript(n)
@@ -459,6 +464,10 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("kml", FileKind::Track),
     ("geojson", FileKind::Track),
     ("kmz", FileKind::Track),
+    ("rst", FileKind::Rst),
+    ("rest", FileKind::Rst),
+    ("adoc", FileKind::AsciiDoc),
+    ("asciidoc", FileKind::AsciiDoc),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -573,6 +582,8 @@ impl FileKind {
                 | FileKind::Markdown
                 | FileKind::Html
                 | FileKind::Org
+                | FileKind::Rst
+                | FileKind::AsciiDoc
                 | FileKind::Csv
                 | FileKind::Json
                 | FileKind::Xml
@@ -646,6 +657,8 @@ impl FileKind {
             FileKind::Bibliography => nc("file kind", "Bibliography"),
             FileKind::Playlist => nc("file kind", "Playlist"),
             FileKind::Track => nc("file kind", "Track"),
+            FileKind::Rst => nc("file kind", "reStructuredText"),
+            FileKind::AsciiDoc => nc("file kind", "AsciiDoc"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -740,6 +753,8 @@ impl FileKind {
             FileKind::Markdown
             | FileKind::Html
             | FileKind::Org
+            | FileKind::Rst
+            | FileKind::AsciiDoc
             | FileKind::Pdf
             | FileKind::Document
             | FileKind::Spreadsheet

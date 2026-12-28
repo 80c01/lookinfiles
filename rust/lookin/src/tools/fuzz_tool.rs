@@ -246,6 +246,9 @@ fn read_text(text: &[u8]) {
     let _ = crate::markup::html_grid::html_grid_markdown(text, 500);
     let _ = crate::markup::html_text::strip(text);
     let _ = crate::markup::markdown_parse::markdown_parse(text, None, false, None, 0, true);
+    for kind in [FileKind::Rst, FileKind::AsciiDoc] {
+        let _ = crate::markup::light_markup::light_markup_parse(kind, text, None, false, None, 0);
+    }
     let _ = crate::markup::html::html_parse(text, None, false, None, 0);
     let _ = crate::latex::latex_log::parse(text);
     let _ = crate::tasks::task_config::task_config_parse(text, b"/");

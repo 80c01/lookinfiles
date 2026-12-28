@@ -292,17 +292,21 @@ pub mod latex {
 }
 
 pub mod markup {
+    pub mod asciidoc;
     pub mod html;
     pub mod html_grid;
     pub mod html_tags;
     pub mod html_text;
+    pub mod light_markup;
     pub mod markdown;
     pub mod markdown_link;
     pub mod markdown_parse;
     pub mod markdown_table;
     pub mod math_paintable;
+    pub mod md_lines;
     pub mod md_out;
     pub mod md_show;
+    pub mod rst;
     pub mod tex_math;
     pub mod tex_symbols;
 }

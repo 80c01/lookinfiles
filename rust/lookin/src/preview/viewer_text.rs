@@ -17,6 +17,7 @@ use crate::glib::{path_from_bytes, printf_s, printf_strs, Arg};
 use crate::gtk_glue::set_data_ptr;
 use crate::markup::html::html_parse;
 use crate::markup::html_tags::ensure_html_tags;
+use crate::markup::light_markup::light_markup_parse;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
@@ -264,6 +265,10 @@ impl TextPreviewTaskData {
             FileKind::Html => {
                 self.md = Some(html_parse(text.as_bytes(), Some(full), self.preview, Some(name), self.fsize));
             }
+            FileKind::Rst | FileKind::AsciiDoc => {
+                self.md =
+                    light_markup_parse(self.kind, text.as_bytes(), Some(full), self.preview, Some(name), self.fsize);
+            }
             FileKind::Org => {
                 let (md, lines) = org_render_parse(
                     text.as_bytes(),
@@ -440,6 +445,11 @@ fn preview_timing(text: &str) {
     }
 }
 
+/// The kinds shown as Markdown
+fn is_markdown(kind: FileKind) -> bool {
+    matches!(kind, FileKind::Markdown | FileKind::Rst | FileKind::AsciiDoc)
+}
+
 impl TextPreviewTaskData {
     /// What showing td puts in the buffer, and how many bytes
     fn display(&self) -> (DisplayKind, usize) {
@@ -449,7 +459,8 @@ impl TextPreviewTaskData {
         if let Some(doc) = &self.doc {
             return (DisplayKind::Doc, doc.text().len());
         }
-        let rendered = !self.render_raw && matches!(self.kind, FileKind::Markdown | FileKind::Html | FileKind::Org);
+        let rendered =
+            !self.render_raw && (is_markdown(self.kind) || matches!(self.kind, FileKind::Html | FileKind::Org));
         (if rendered { DisplayKind::Rendered } else { DisplayKind::Text }, self.text_len())
     }
 }
@@ -587,7 +598,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         return;
     }
 
-    let is_md = td.kind == FileKind::Markdown && !td.render_raw;
+    let is_md = is_markdown(td.kind) && !td.render_raw;
     let is_html = td.kind == FileKind::Html && !td.render_raw;
     let is_org = td.kind == FileKind::Org && !td.render_raw;
     let mut code = false;

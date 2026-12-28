@@ -19,6 +19,7 @@ use crate::git::git_state::git_state_in;
 use crate::git::git_utils::git_read_branch;
 use crate::glib::{printf_s, printf_u};
 use crate::mail::mail_dir::mail_dir_preview;
+use crate::markup::light_markup::light_markup_parse;
 use crate::markup::markdown::ensure_markdown_tags;
 use crate::markup::markdown_parse::markdown_parse;
 use crate::markup::md_out::MdOut;
@@ -128,6 +129,10 @@ impl DirPreviewJob {
                     self.readme_size,
                     true,
                 ));
+            }
+            kind @ (FileKind::Rst | FileKind::AsciiDoc) => {
+                let name = Some(readme.as_bytes());
+                self.readme_md = light_markup_parse(kind, &text, Some(&path), truncated, name, self.readme_size);
             }
             FileKind::Org => {
                 let (md, lines) = org_render_parse(
@@ -458,7 +463,7 @@ impl Preview {
             let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.as_bytes());
             let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FileKind::Text };
             match (kind, job.readme_md.as_deref()) {
-                (FileKind::Markdown, Some(md)) => {
+                (FileKind::Markdown | FileKind::Rst | FileKind::AsciiDoc, Some(md)) => {
                     ensure_markdown_tags(&buffer);
                     md_out_show(&buffer, Some(&self.shown_view()), md);
                 }

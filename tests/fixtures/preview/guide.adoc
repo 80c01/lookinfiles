@@ -1,0 +1,40 @@
+= Guide
+Me <me@example.com>
+v1.2, 2025-06-01
+:tool: make
+
+== Install
+
+Run `{tool}`, _then_ see https://example.com[the site] or <<use,usage>>.
+
+[source,sh]
+----
+make install # <1>
+----
+<1> As root
+
+* one
+** nested
+* [x] two
++
+More on two.
+
+NOTE: Needs GTK 4.
+
+[[use]]
+.Formats
+[cols="1,2",options="header"]
+|===
+|Name |Level
+
+|`.md` |rendered
+|`.c`
+|text, coloured
+|===
+
+term:: Its definition.
+
+[quote,Someone]
+____
+Simple is better.
+____
