@@ -559,12 +559,15 @@ pub mod explorer {
 pub mod formats {
     pub mod archive_extract;
     pub mod archive_listing;
+    pub mod avro_view;
     pub mod bibtex_view;
     pub mod byte_source;
     pub mod card_view;
+    pub mod cell_text;
     pub mod cert_view;
     pub mod class_info;
     pub mod csv;
+    pub mod data_table;
     pub mod data_tree;
     pub mod diff_view;
     pub mod elf_info;

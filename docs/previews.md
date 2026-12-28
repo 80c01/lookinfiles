@@ -138,6 +138,7 @@ format.
   license, dependencies or permissions, above the list of their files.
 - FictionBook and Kindle e-books, turned into HTML as the EPUB ones are: cover,
   chapters, pictures. A book protected by DRM shows its title only.
+- Avro files: the number of records, the first 100, the schema, the metadata.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -343,6 +344,7 @@ every common format to L3 and never leave one below L1.
 | Network recordings `.har`: requests sorted and filtered as a spreadsheet | L3 | `har_view`, `table_order` |
 | Packages `.deb`, `.rpm`, `.whl`, `.apk`: name, version, dependencies, permissions, then the files | L3 | `package_info`, `archive_listing` |
 | E-books `.fb2`, `.fbz`, `.mobi`, `.azw`, `.azw3`: text, titles, pictures; a protected one: its title | L3 | `fb2`, `mobi`, `html` |
+| Apache Avro `.avro`: first records, schema, metadata (deflate, snappy, zstd) | L3 | `avro_view`, `data_table` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

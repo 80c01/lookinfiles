@@ -213,6 +213,7 @@ fn detect_binary() {
     let mut palm = vec![0u8; 80];
     palm[60..68].copy_from_slice(b"BOOKMOBI");
     assert_eq!(detect("a.bin", &palm), FileKind::Ebook);
+    assert_eq!(detect("a.bin", b"Obj\x01\x04"), FileKind::Avro);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

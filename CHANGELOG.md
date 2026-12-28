@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Apache Avro files (`.avro`) show their first records, their schema and their
+  metadata.
 - FictionBook (`.fb2`) and Kindle (`.mobi`, `.azw`, `.azw3`) e-books are shown
   as EPUB ones are; of a protected book, the title only.
 - Debian, RPM, Python and Android packages show their name, version, summary,

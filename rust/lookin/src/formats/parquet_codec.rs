@@ -3,10 +3,11 @@
 //! GZIP (GIO's zlib), LZ4 (Hadoop frames or a bare block), LZ4_RAW, and
 //! ZSTD with libzstd (have_zstd).
 
+use crate::core::parse_error::ParseError;
 use crate::formats::parquet_meta::parquet_codec_name;
 use crate::gettext::tr;
 use crate::glib;
-use gtk4::gio::IOErrorEnum;
+use gtk4::gio::{IOErrorEnum, ZlibCompressorFormat};
 
 pub(crate) const UNCOMPRESSED: i32 = 0;
 const SNAPPY: i32 = 1;
@@ -113,9 +114,15 @@ fn snappy_decompress(input: &[u8], out: &mut [u8]) -> bool {
 
 /// One LZ4 block into out: the bytes written
 fn lz4_block(input: &[u8], out: &mut [u8]) -> Option<usize> {
+    lz4_block_at(input, out, 0)
+}
+
+/// One LZ4 block into out from start, what is before being its past: where
+/// it ends
+fn lz4_block_at(input: &[u8], out: &mut [u8], start: usize) -> Option<usize> {
     let end = input.len();
     let mut ip = 0usize;
-    let mut op = 0usize;
+    let mut op = start;
     let more = |ip: &mut usize, n: &mut usize| -> Option<()> {
         loop {
             if *ip >= end {
@@ -195,38 +202,43 @@ fn lz4_hadoop(input: &[u8], out: &mut [u8]) -> bool {
     lz4_block(input, out) == Some(out.len())
 }
 
-fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
+/// Inflates input into out: the bytes written, None when they do not fit
+fn inflate(format: ZlibCompressorFormat, input: &[u8], out: &mut [u8]) -> Option<usize> {
     use gtk4::gio::prelude::ConverterExtManual;
-    use gtk4::gio::{ConverterFlags, ConverterResult, ZlibCompressorFormat, ZlibDecompressor};
-    let conv = ZlibDecompressor::new(ZlibCompressorFormat::Gzip);
+    use gtk4::gio::{ConverterFlags, ConverterResult, ZlibDecompressor};
+    let conv = ZlibDecompressor::new(format);
     let (mut in_pos, mut out_pos) = (0usize, 0usize);
     let mut spare = [0u8; 1]; // output once the page is full: anything written there is too much
     loop {
         let full = out_pos == out.len();
         let buf: &mut [u8] = if full { &mut spare[..] } else { &mut out[out_pos..] };
         let Ok((res, read, written)) = conv.convert(&input[in_pos..], buf, ConverterFlags::INPUT_AT_END) else {
-            return false;
+            return None;
         };
         in_pos += read;
         if full && written > 0 {
-            return false;
+            return None;
         }
         out_pos += written;
         if res == ConverterResult::Finished {
-            return out_pos == out.len();
+            return Some(out_pos);
         }
         if read == 0 && written == 0 {
-            return false;
+            return None;
         }
     }
 }
 
+fn gzip_decompress(input: &[u8], out: &mut [u8]) -> bool {
+    inflate(ZlibCompressorFormat::Gzip, input, out) == Some(out.len())
+}
+
 #[cfg(have_zstd)]
-fn zstd_decompress(input: &[u8], out: &mut [u8]) -> bool {
+fn zstd_decompress(input: &[u8], out: &mut [u8]) -> Option<usize> {
     // SAFETY: out holds out.len() bytes of room, input input.len() bytes
     unsafe {
         let n = ZSTD_decompress(out.as_mut_ptr().cast(), out.len(), input.as_ptr().cast(), input.len());
-        ZSTD_isError(n) == 0 && n == out.len()
+        (ZSTD_isError(n) == 0).then_some(n)
     }
 }
 
@@ -255,7 +267,7 @@ pub fn parquet_decompress(codec: i32, input: &[u8], out: &mut [u8]) -> Result<()
         LZ4 => lz4_hadoop(input, out),
         LZ4_RAW => lz4_block(input, out) == Some(out.len()),
         #[cfg(have_zstd)]
-        ZSTD => zstd_decompress(input, out),
+        ZSTD => zstd_decompress(input, out) == Some(out.len()),
         _ => return Err(unsupported(codec)),
     };
     if ok {
@@ -277,4 +289,97 @@ pub(crate) fn unsupported(codec: i32) -> gtk4::glib::Error {
 /// "corrupt %s data"
 pub(crate) fn corrupt_codec(codec: i32) -> gtk4::glib::Error {
     io_error(IOErrorEnum::InvalidData, &glib::printf_s(&tr("corrupt %s data"), parquet_codec_name(codec).as_bytes()))
+}
+
+/// How the blocks of the other data files are packed
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BlockCodec {
+    /// Deflate alone, without the header of zlib
+    Deflate,
+    Snappy,
+    /// A block, its size told elsewhere
+    Lz4Block,
+    /// A frame, with its header
+    Lz4Frame,
+    Zstd,
+}
+
+impl BlockCodec {
+    fn name(self) -> &'static str {
+        match self {
+            BlockCodec::Deflate => "DEFLATE",
+            BlockCodec::Snappy => "SNAPPY",
+            BlockCodec::Lz4Block | BlockCodec::Lz4Frame => "LZ4",
+            BlockCodec::Zstd => "ZSTD",
+        }
+    }
+}
+
+/// An LZ4 frame into out: the bytes written
+fn lz4_frame(input: &[u8], out: &mut [u8]) -> Option<usize> {
+    let u32_at = |at: usize| Some(u32::from_le_bytes(input.get(at..at + 4)?.try_into().ok()?));
+    if u32_at(0)? != 0x184D_2204 {
+        return None;
+    }
+    let flags = *input.get(4)?;
+    let (block_sums, sized, dictionary) = (flags & 0x10 != 0, flags & 8 != 0, flags & 1 != 0);
+    let mut at = 7 + if sized { 8 } else { 0 } + if dictionary { 4 } else { 0 };
+    let mut done = 0;
+    loop {
+        let size = u32_at(at)?;
+        at += 4;
+        if size == 0 {
+            return Some(done);
+        }
+        let plain = size & 0x8000_0000 != 0;
+        let block = input.get(at..at.checked_add((size & 0x7FFF_FFFF) as usize)?)?;
+        at += block.len() + if block_sums { 4 } else { 0 };
+        if plain {
+            out.get_mut(done..done + block.len())?.copy_from_slice(block);
+            done += block.len();
+        } else {
+            done = lz4_block_at(block, out, done)?;
+        }
+    }
+}
+
+/// The unpacked bytes of a block, at most max
+pub fn unpack_block(codec: BlockCodec, input: &[u8], max: usize) -> Result<Vec<u8>, ParseError> {
+    let mut out = Vec::new();
+    let done = match codec {
+        BlockCodec::Snappy => {
+            // Its size is at its start, 7 bits a byte
+            let mut size = 0usize;
+            for (i, &b) in input.iter().take(5).enumerate() {
+                size |= ((b & 0x7f) as usize) << (7 * i);
+                if b & 0x80 == 0 {
+                    break;
+                }
+            }
+            if size <= max {
+                out = vec![0; size];
+            }
+            (size <= max && snappy_decompress(input, &mut out)).then_some(size)
+        }
+        _ => {
+            out = vec![0; max]; // (pages of zeroes: not written before they are used)
+            match codec {
+                BlockCodec::Deflate => inflate(ZlibCompressorFormat::Raw, input, &mut out),
+                BlockCodec::Lz4Block => lz4_block(input, &mut out),
+                BlockCodec::Lz4Frame => lz4_frame(input, &mut out),
+                #[cfg(have_zstd)]
+                BlockCodec::Zstd => zstd_decompress(input, &mut out),
+                _ => {
+                    return Err(glib::lossy(&glib::printf_s(
+                        &tr("%s compression is not supported"),
+                        codec.name().as_bytes(),
+                    ))
+                    .into())
+                }
+            }
+        }
+    };
+    let done = done.ok_or_else(|| glib::lossy(&glib::printf_s(&tr("corrupt %s data"), codec.name().as_bytes())))?;
+    out.truncate(done);
+    Ok(out)
 }

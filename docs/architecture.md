@@ -552,6 +552,8 @@ Layers, from bottom to top
     `track_view`),
     `har_view` (the requests of a `.har` recording as a table),
     `package_info` (what a `.deb`, `.rpm`, `.whl` or `.apk` says of itself),
+    `avro_view` (the records of an Avro file), `data_table` (the table shared by
+    the files of records), `cell_text` (their dates, decimals... as text),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

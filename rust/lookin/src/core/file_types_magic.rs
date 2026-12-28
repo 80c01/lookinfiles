@@ -65,6 +65,9 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(60, b"BOOKMOBI") || h(60, b"TEXtREAd") {
         return FileKind::Ebook;
     }
+    if h(0, b"Obj\x01") {
+        return FileKind::Avro;
+    }
     // A comic book is an archive of pictures, known by its name
     if by_name == FileKind::Comic
         && (h(0, b"PK\x03\x04") || h(0, b"Rar!\x1A\x07") || h(0, b"7z\xBC\xAF\x27\x1C") || h(257, b"ustar"))
