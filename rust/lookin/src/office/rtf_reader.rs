@@ -359,7 +359,7 @@ impl Rtf {
         self.open_cell();
         let label = std::mem::take(&mut self.label);
         let label = glib::strip(&label).to_vec();
-        let run = std::mem::replace(&mut self.label_run, DocRun::plain());
+        let run = std::mem::take(&mut self.label_run);
         let para = self.st.para;
         self.story().w.end_paragraph(Some(&para), Some(&label), Some(&run));
     }
