@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::byte_source::Fields;
 use crate::glib;
 use gtk4::gdk_pixbuf::{self, prelude::PixbufLoaderExt};
 
@@ -516,24 +517,96 @@ fn arc_points(center: Point, radius: Point, from: f64, to: f64) -> Vec<Point> {
     all
 }
 
-/// The bitmap as PNG: a file header is put before it for gdk-pixbuf
+/// The bitmap as PNG. The compressed ones are read by gdk-pixbuf, whose BMP
+/// module some systems do not install (Fedora).
 fn bitmap_png(header: &[u8], bits: &[u8]) -> Option<Vec<u8>> {
-    let start = 14u32.checked_add(u32::try_from(header.len()).ok()?)?;
-    let total = start.checked_add(u32::try_from(bits.len()).ok()?)?;
-    let f = crate::formats::byte_source::Fields::le(header);
-    // Its size, before it is given to the decoder
+    let pixbuf = match bitmap_pixels(header, bits) {
+        Some((w, h, rgb)) => {
+            let bytes = ::glib::Bytes::from_owned(rgb);
+            gdk_pixbuf::Pixbuf::from_bytes(&bytes, gdk_pixbuf::Colorspace::Rgb, false, 8, w, h, w * 3)
+        }
+        None => bitmap_load(header, bits)?,
+    };
+    pixbuf.save_to_bufferv("png", &[]).ok()
+}
+
+/// The width and the height of a bitmap, negative when it starts by its top
+fn bitmap_size(header: &[u8]) -> Option<(i64, i64)> {
+    let f = Fields::le(header);
     let (w, h) = if f.u32(0)? == 12 {
         (i64::from(f.u16(4)?), i64::from(f.u16(6)?))
     } else {
-        (i64::from(f.u32(4)? as i32), i64::from(f.u32(8)? as i32).abs())
+        (i64::from(f.u32(4)? as i32), i64::from(f.u32(8)? as i32))
     };
-    if w <= 0 || h <= 0 || w * h > 40_000_000 {
+    (w > 0 && h != 0 && w * h.abs() <= 40_000_000).then_some((w, h))
+}
+
+/// The points (RGB, 3 bytes each) of a bitmap that is not compressed, with
+/// its width and height; None for another one, or one that is cut
+pub fn bitmap_pixels(header: &[u8], bits: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
+    let f = Fields::le(header);
+    let (w, h) = bitmap_size(header)?;
+    let (width, height) = (w as usize, h.unsigned_abs() as usize);
+    let size = f.u32(0)? as usize;
+    // The oldest header has colours of 3 bytes
+    let old = size == 12;
+    let depth = if old { f.u16(10)? } else { f.u16(14)? } as usize;
+    let compression = if old { 0 } else { f.u32(16)? };
+    let masks = match (compression, depth) {
+        (0, 1 | 4 | 8 | 24) => [0; 3],
+        (0, 16) => [0x7c00, 0x3e0, 0x1f],
+        (0, 32) => [0xff_0000, 0xff00, 0xff],
+        // Its own: after the header of 40 bytes, inside the later ones
+        (3, 16 | 32) => [f.u32(40)?, f.u32(44)?, f.u32(48)?],
+        _ => return None,
+    };
+    let stride = (width * depth).div_ceil(32) * 4;
+    if bits.len() < stride.checked_mul(height)? {
         return None;
     }
+    let color = |i: usize| {
+        let at = size.saturating_add(i * if old { 3 } else { 4 });
+        header.get(at..at.saturating_add(3)).map_or([0; 3], |c| [c[2], c[1], c[0]])
+    };
+    let palette: Vec<[u8; 3]> = if depth <= 8 { (0..1 << depth).map(color).collect() } else { Vec::new() };
+    let channel = |v: u32, mask: u32| {
+        if mask == 0 {
+            return 0;
+        }
+        let (value, most) = ((v & mask) >> mask.trailing_zeros(), mask >> mask.trailing_zeros());
+        (u64::from(value) * 255 / u64::from(most)) as u8
+    };
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        let line = if h < 0 { y } else { height - 1 - y };
+        let row = &bits[line * stride..][..stride];
+        for x in 0..width {
+            let point = match depth {
+                24 => [row[x * 3 + 2], row[x * 3 + 1], row[x * 3]],
+                16 | 32 => {
+                    let n = depth / 8;
+                    let v = row[x * n..][..n].iter().rev().fold(0, |v, b| (v << 8) | u32::from(*b));
+                    masks.map(|m| channel(v, m))
+                }
+                _ => {
+                    let shift = 8 - depth - x * depth % 8;
+                    palette[usize::from(row[x * depth / 8] >> shift) & ((1 << depth) - 1)]
+                }
+            };
+            rgb.extend_from_slice(&point);
+        }
+    }
+    Some((w as i32, height as i32, rgb))
+}
+
+/// The bitmap read by gdk-pixbuf, a file header put before it
+fn bitmap_load(header: &[u8], bits: &[u8]) -> Option<gdk_pixbuf::Pixbuf> {
+    bitmap_size(header)?; // before the decoder makes room for it
+    let start = 14u32.checked_add(u32::try_from(header.len()).ok()?)?;
+    let total = start.checked_add(u32::try_from(bits.len()).ok()?)?;
     let file = [b"BM", &total.to_le_bytes()[..], &[0; 4], &start.to_le_bytes(), header, bits].concat();
     let loader = gdk_pixbuf::PixbufLoader::new();
     let ok = loader.write(&file).is_ok();
     let closed = loader.close().is_ok();
-    let pixbuf = loader.pixbuf().filter(|_| ok && closed)?;
-    pixbuf.save_to_bufferv("png", &[]).ok()
+    loader.pixbuf().filter(|_| ok && closed)
 }

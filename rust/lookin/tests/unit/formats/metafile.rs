@@ -3,11 +3,12 @@
 
 use crate::support::Suite;
 use lookin::formats::metafile::{decodable, metafile_to_svg};
+use lookin::formats::metafile_canvas::bitmap_pixels;
 
 pub const SUITE: Suite = Suite {
     name: "metafile",
     display: false,
-    cases: &[("files", files), ("wmf", wmf), ("emf", emf), ("damaged", damaged)],
+    cases: &[("files", files), ("wmf", wmf), ("emf", emf), ("bitmaps", bitmaps), ("damaged", damaged)],
     ..Suite::BASE
 };
 
@@ -133,6 +134,42 @@ fn emf() {
     );
     // Nothing drawn: no picture
     assert!(metafile_to_svg(&emf_of(&[]), 1.0).is_none());
+}
+
+/// A header of 40 bytes, then the masks or the colours
+fn dib(w: i32, h: i32, depth: u16, compression: u32, more: &[u32]) -> Vec<u8> {
+    let mut d: Vec<u8> = [40, w, h].iter().flat_map(|v| v.to_le_bytes()).collect();
+    d.extend([1, depth].iter().flat_map(|v| v.to_le_bytes()));
+    d.extend([compression, 0, 0, 0, 0, 0].iter().chain(more).flat_map(|v| v.to_le_bytes()));
+    d
+}
+
+fn bitmaps() {
+    const RED: [u8; 3] = [255, 0, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    let colors = [0xff_0000, 0x00_00ff]; // red then blue, as numbers
+    let read = |header: &[u8], bits: &[u8]| bitmap_pixels(header, bits).map(|b| b.2);
+    let red_blue = Some([RED, BLUE].concat());
+    assert_eq!(read(&dib(2, 1, 1, 0, &colors), &[0b0100_0000, 0, 0, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 4, 0, &colors), &[0x01, 0, 0, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 8, 0, &colors), &[0, 1, 0, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 16, 0, &[]), &[0, 0x7c, 0x1f, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 16, 3, &[0xf800, 0x7e0, 0x1f]), &[0, 0xf8, 0x1f, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 24, 0, &[]), &[0, 0, 255, 255, 0, 0, 0, 0]), red_blue);
+    assert_eq!(read(&dib(2, 1, 32, 0, &[]), &[0, 0, 255, 0, 255, 0, 0, 0]), red_blue);
+    // Rows from the bottom, or from the top; colours of 3 bytes
+    let rows = [0, 0, 0, 0, 1, 0, 0, 0];
+    assert_eq!(read(&dib(1, 2, 8, 0, &colors), &rows), Some([BLUE, RED].concat()));
+    assert_eq!(read(&dib(1, -2, 8, 0, &colors), &rows), red_blue);
+    let old = [12, 0, 0, 0, 2, 0, 1, 0, 1, 0, 8, 0, 0, 0, 255, 255, 0, 0];
+    assert_eq!(read(&old, &[0, 1, 0, 0]), red_blue);
+    // Compressed, cut, without its colours, of no size or a huge one
+    assert_eq!(read(&dib(2, 1, 8, 1, &colors), &[0; 8]), None);
+    assert_eq!(read(&dib(2, 1, 24, 0, &[]), &[0; 7]), None);
+    assert_eq!(read(&dib(2, 1, 8, 0, &[]), &[0, 9, 0, 0]), Some(vec![0; 6]));
+    for (w, h) in [(0, 1), (-1, 1), (1, 0), (i32::MAX, i32::MAX), (1, i32::MIN)] {
+        assert_eq!(read(&dib(w, h, 24, 0, &[]), &[0; 8]), None);
+    }
 }
 
 fn damaged() {
