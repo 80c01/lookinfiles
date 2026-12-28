@@ -15,8 +15,8 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
     bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook,
-    numpy_view, parquet_view, pcap_info, pe_info, plist_view, pyc_info, shortcut_info, sqlite_view, subtitle_view,
-    tfm_info, torrent_info, wasm_info,
+    numpy_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view, pyc_info, shortcut_info, sqlite_view,
+    subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -575,6 +575,15 @@ pub(super) fn build_bibliography(input: &Input, _c: Option<&gio::Cancellable>) -
     let mut doc = OwnedDoc::new();
     let note = input.truncated_note();
     bibtex_view::bibtex_view_append(&mut doc.writer(), input.text_bytes(), input.table, note.as_deref())?;
+    Ok(doc)
+}
+
+// --- Playlists ---
+
+pub(super) fn build_playlist(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let mut doc = new_mono();
+    let note = input.truncated_note();
+    playlist_view::playlist_view_append(&mut doc.writer(), input.text_bytes(), note.as_deref())?;
     Ok(doc)
 }
 

@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Playlists (`.m3u`, `.m3u8`, `.pls`) are previewed as a table of titles and
+  durations.
 - Bibliographies (BibTeX `.bib`) are previewed as a table of their references,
   sorted and filtered like a spreadsheet.
 - Windows shortcuts (`.lnk`) show their target, arguments and folder.

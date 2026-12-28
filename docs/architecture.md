@@ -547,6 +547,7 @@ Layers, from bottom to top
     `plist_view` (binary property lists as a tree),
     `shortcut_info` (Windows `.lnk`),
     `bibtex_view` (BibTeX references as a table, TeX accents read),
+    `playlist_view` (M3U and PLS playlists as a table),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

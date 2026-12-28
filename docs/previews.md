@@ -119,6 +119,8 @@ format.
   it starts in.
 - Bibliographies (BibTeX `.bib`) as a table: key, type, authors, year, title
   and where it was published; it sorts and filters like the CSV one.
+- Playlists (`.m3u`, `.m3u8`, `.pls`) as a table: title, duration, file or
+  address, and how long they last.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -317,6 +319,7 @@ every common format to L3 and never leave one below L1.
 | Binary property lists `.plist`: tree, folding, path at the cursor | L3 | `plist_view`, `data_tree`, `preview_folding` |
 | Windows shortcuts `.lnk`: target, arguments, folder | L2 | `shortcut_info` |
 | Bibliographies `.bib`: references sorted and filtered as a spreadsheet | L3 | `bibtex_view`, `table_order`, `preview_table` |
+| Playlists `.m3u`, `.m3u8`, `.pls`: titles, durations, files | L3 | `playlist_view` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

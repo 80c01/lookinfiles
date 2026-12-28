@@ -63,10 +63,11 @@ pub enum FileKind {
     Plist,
     Shortcut,
     Bibliography,
+    Playlist,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 50] = [
+    pub const ALL: [FileKind; 51] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -117,6 +118,7 @@ impl FileKind {
         FileKind::Plist,
         FileKind::Shortcut,
         FileKind::Bibliography,
+        FileKind::Playlist,
     ];
 }
 
@@ -451,6 +453,9 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("cbt", FileKind::Comic),
     ("lnk", FileKind::Shortcut),
     ("bib", FileKind::Bibliography),
+    ("m3u", FileKind::Playlist),
+    ("m3u8", FileKind::Playlist),
+    ("pls", FileKind::Playlist),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -636,6 +641,7 @@ impl FileKind {
             FileKind::Plist => nc("file kind", "Property List"),
             FileKind::Shortcut => nc("file kind", "Windows Shortcut"),
             FileKind::Bibliography => nc("file kind", "Bibliography"),
+            FileKind::Playlist => nc("file kind", "Playlist"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -743,7 +749,7 @@ impl FileKind {
             | FileKind::Bibliography => FileFamily::Documents,
             FileKind::Image => FileFamily::Images,
             FileKind::Video => FileFamily::Videos,
-            FileKind::Audio => FileFamily::Audio,
+            FileKind::Audio | FileKind::Playlist => FileFamily::Audio,
             FileKind::Archive => FileFamily::Archives,
             FileKind::Executable
             | FileKind::Class

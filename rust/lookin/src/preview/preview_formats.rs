@@ -752,6 +752,7 @@ impl FileKind {
             FileKind::Plist => docs::build_plist,
             FileKind::Shortcut => docs::build_shortcut,
             FileKind::Bibliography => docs::build_bibliography,
+            FileKind::Playlist => docs::build_playlist,
             _ => return None,
         })
     }
