@@ -5,7 +5,7 @@
 //! here), shown in a window. (The old tests/canvas_page_test.h)
 
 use super::app::{app_new, new_notebook, spin};
-use super::gui::{all, all_of, has_class, pixbuf};
+use super::gui::{all, all_of, has_class, has_monitor, pixbuf, wait_monitor};
 use super::{tmp_dir, wait_for};
 use gtk4::prelude::*;
 use gtk4::{Button, Widget, Window};
@@ -44,7 +44,7 @@ pub fn page_test_png(path: &Path, w: i32, h: i32, rgba: u32) {
 
 /// Whether the window is on a monitor (popovers need one)
 pub fn page_test_has_monitor(t: &PageTest) -> bool {
-    t.win.surface().is_some_and(|s| WidgetExt::display(&t.win).monitor_at_surface(&s).is_some())
+    has_monitor(&t.win)
 }
 
 /// The note of doc in a temporary folder, opened and shown
@@ -70,9 +70,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
     let t = PageTest { app, win, base, dir, page };
     // (the focus moves once the window is active)
     wait_for(Duration::from_secs(3), || t.win.is_active());
-    // A popover is placed on the window's monitor, which a fresh X server
-    // (CI) may report late: GDK then fails a monitor assertion
-    wait_for(Duration::from_secs(3), || page_test_has_monitor(&t));
+    wait_monitor(&t.win);
     page_test_run(100);
     t
 }

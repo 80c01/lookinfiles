@@ -13,7 +13,7 @@
 
 use super::app::app_new;
 pub use super::app::spin;
-use super::gui::{first, has_class, parent, to};
+use super::gui::{first, has_class, parent, to, wait_monitor};
 use glib::clone::Downgrade;
 use gtk4::prelude::*;
 use gtk4::{EventControllerFocus, Label, Orientation, TextView, Widget, Window};
@@ -216,6 +216,7 @@ pub fn tab(json: Option<&str>) -> (Rc<IpynbTab>, Window) {
     build_cells(&t);
     win.set_child(Some(&root));
     win.present();
+    wait_monitor(&win);
     // Shown, no cell with the focus, nothing logged
     spin(20);
     RootExt::set_focus(&win, None::<&Widget>);

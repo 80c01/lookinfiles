@@ -276,6 +276,17 @@ pub fn window(w: impl AsRef<Widget>) -> Window {
     win
 }
 
+/// Whether the window is on a monitor (popovers need one)
+pub fn has_monitor(win: &Window) -> bool {
+    win.surface().is_some_and(|s| WidgetExt::display(win).monitor_at_surface(&s).is_some())
+}
+
+/// Wait for the window's monitor, where a popover is placed: a fresh X server
+/// (CI) may report it late, and GDK then fails a monitor assertion
+pub fn wait_monitor(win: &Window) {
+    super::wait_for(Duration::from_secs(3), || has_monitor(win));
+}
+
 /// What w (mapped) last drew, after two frames, as an image surface of its
 /// size
 pub fn render(w: impl AsRef<Widget>) -> gtk4::cairo::ImageSurface {
