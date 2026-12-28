@@ -64,10 +64,11 @@ pub enum FileKind {
     Shortcut,
     Bibliography,
     Playlist,
+    Track,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 51] = [
+    pub const ALL: [FileKind; 52] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -119,6 +120,7 @@ impl FileKind {
         FileKind::Shortcut,
         FileKind::Bibliography,
         FileKind::Playlist,
+        FileKind::Track,
     ];
 }
 
@@ -341,7 +343,6 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("json", FileKind::Json),
     ("jsonl", FileKind::Json),
     ("ndjson", FileKind::Json),
-    ("geojson", FileKind::Json),
     ("jsonc", FileKind::Json),
     ("json5", FileKind::Json),
     ("webmanifest", FileKind::Json),
@@ -361,8 +362,6 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("nuspec", FileKind::Xml),
     ("resx", FileKind::Xml),
     ("plist", FileKind::Xml),
-    ("gpx", FileKind::Xml),
-    ("kml", FileKind::Xml),
     ("rss", FileKind::Xml),
     ("atom", FileKind::Xml),
     ("opml", FileKind::Xml),
@@ -456,6 +455,10 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("m3u", FileKind::Playlist),
     ("m3u8", FileKind::Playlist),
     ("pls", FileKind::Playlist),
+    ("gpx", FileKind::Track),
+    ("kml", FileKind::Track),
+    ("geojson", FileKind::Track),
+    ("kmz", FileKind::Track),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -642,6 +645,7 @@ impl FileKind {
             FileKind::Shortcut => nc("file kind", "Windows Shortcut"),
             FileKind::Bibliography => nc("file kind", "Bibliography"),
             FileKind::Playlist => nc("file kind", "Playlist"),
+            FileKind::Track => nc("file kind", "Track"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)

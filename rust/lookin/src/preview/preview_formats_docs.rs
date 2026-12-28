@@ -9,9 +9,11 @@ use super::{
     get_contents, invalid, io_error, new_mono, size_text, BuildError, Built, Input, MAX_TEXT, SOURCE_HTML,
     SOURCE_MARKDOWN,
 };
+use crate::core::file_types::FileKind;
 use crate::core::parse_error::ParseError;
 use crate::formats::byte_source::ByteSource;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
+use crate::formats::geo_track::{geo_parse_json, geo_parse_xml, GeoData};
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
     bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook,
@@ -30,6 +32,7 @@ use crate::office::office97::office97_preview;
 use crate::office::{comic, docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
+use crate::preview::track_view::track_view_append;
 use gtk4::gio;
 use gtk4::prelude::*;
 use std::borrow::Cow;
@@ -585,6 +588,37 @@ pub(super) fn build_playlist(input: &Input, _c: Option<&gio::Cancellable>) -> Bu
     let note = input.truncated_note();
     playlist_view::playlist_view_append(&mut doc.writer(), input.text_bytes(), note.as_deref())?;
     Ok(doc)
+}
+
+// --- Tracks ---
+
+/// The KML of a .kmz archive
+fn zipped_kml(path: &[u8]) -> Result<Vec<u8>, BuildError> {
+    let zip = ZipReader::open(path)?;
+    let kml = (0..zip.n_entries()).filter_map(|i| zip.name(i)).find(|n| n.to_ascii_lowercase().ends_with(b".kml"));
+    let kml = kml.ok_or_else(|| invalid(tr("no track nor place found").as_bytes()))?;
+    Ok(zip.read(kml, 32 * 1024 * 1024)?)
+}
+
+pub(super) fn build_track(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let zipped = input.head.starts_with(b"PK");
+    let text = if zipped { Cow::Owned(zipped_kml(input.path_bytes())?) } else { input.whole_text()? };
+    let is_xml = text.trim_ascii_start().starts_with(b"<") || text.starts_with(b"\xEF\xBB\xBF<");
+    let parsed: Result<GeoData, ParseError> = if is_xml { geo_parse_xml(&text) } else { geo_parse_json(&text) };
+    match parsed {
+        Ok(data) if !input.raw => {
+            // (written in place, not a body: its picture is at its offset)
+            let mut doc = input.titled_body(tr("Track").as_bytes(), &OwnedDoc::new());
+            track_view_append(&mut doc.writer(), &data, input.zoom);
+            Ok(doc)
+        }
+        Err(e) if zipped => Err(e.into()),
+        // m, or nothing to draw: the tree of the XML or JSON file
+        _ => {
+            let kind = if is_xml { FileKind::Xml } else { FileKind::Json };
+            super::build_data(&Input { kind, text: Some(&text), raw: false, ..*input })
+        }
+    }
 }
 
 // --- Subtitles ---

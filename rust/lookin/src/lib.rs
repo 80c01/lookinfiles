@@ -426,6 +426,7 @@ pub mod preview {
     pub mod ps_convert;
     pub mod summary_view;
     pub mod text_chunks;
+    pub mod track_view;
     pub mod viewer;
     pub mod viewer_text;
     pub mod web_address;
@@ -561,6 +562,7 @@ pub mod formats {
     pub mod diff_view;
     pub mod elf_info;
     pub mod font_info;
+    pub mod geo_track;
     pub mod gettext_view;
     pub mod hex_dump;
     pub mod json_view;

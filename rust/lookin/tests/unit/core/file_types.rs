@@ -198,6 +198,9 @@ fn detect_binary() {
     assert_eq!(detect("App.lnk", b"\x4C\0\0\0\x01\x14\x02\0\0\0"), FileKind::Shortcut);
     assert_eq!(detect("refs.bib", b"@book{k, year=1999}\n"), FileKind::Bibliography);
     assert_eq!(detect("mix.m3u8", b"#EXTM3U\n"), FileKind::Playlist);
+    assert_eq!(detect("run.gpx", b"<?xml version=\"1.0\"?><gpx/>"), FileKind::Track);
+    assert_eq!(detect("a.geojson", b"{\"type\":\"Point\"}"), FileKind::Track);
+    assert_eq!(detect("a.kmz", b"PK\x03\x04\x14\0"), FileKind::Track);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

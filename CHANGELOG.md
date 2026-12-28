@@ -8,6 +8,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Tracks and places (`.gpx`, `.kml`, `.kmz`, `.geojson`) are drawn to scale
+  with the profile of the heights, the length, climb, duration and the list of
+  the places; `m` shows the tree of the file.
 - Playlists (`.m3u`, `.m3u8`, `.pls`) are previewed as a table of titles and
   durations.
 - Bibliographies (BibTeX `.bib`) are previewed as a table of their references,

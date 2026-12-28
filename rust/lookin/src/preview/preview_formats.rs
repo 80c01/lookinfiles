@@ -84,6 +84,7 @@ impl PreviewInput<'_> {
 
 /// What a builder reads: a PreviewInput (path None for a text decompressed
 /// in memory)
+#[derive(Clone, Copy)]
 pub(crate) struct Input<'a> {
     pub(crate) path: Option<&'a [u8]>,
     pub(crate) name: &'a [u8],
@@ -376,7 +377,7 @@ impl FileKind {
     }
 }
 
-fn build_data(input: &Input) -> Built {
+pub(crate) fn build_data(input: &Input) -> Built {
     // The view input asks for: the tree, else the text
     let build = match input.kind.data_tree_builder() {
         Some(tree) if !input.raw => tree,
@@ -753,6 +754,7 @@ impl FileKind {
             FileKind::Shortcut => docs::build_shortcut,
             FileKind::Bibliography => docs::build_bibliography,
             FileKind::Playlist => docs::build_playlist,
+            FileKind::Track => docs::build_track,
             _ => return None,
         })
     }
@@ -765,7 +767,8 @@ impl FileKind {
     /// true if kind has a preview of its source (raw), not only rendered
     pub fn has_raw_builder(self) -> bool {
         // Word and OpenDocument text: pages / text
-        self.data_tree_builder().is_some() || matches!(self, FileKind::Document | FileKind::Ole | FileKind::Comic)
+        self.data_tree_builder().is_some()
+            || matches!(self, FileKind::Document | FileKind::Ole | FileKind::Comic | FileKind::Track)
     }
 }
 
@@ -774,7 +777,8 @@ impl PreviewInput<'_> {
     /// only its text)
     pub fn reads_file(&self) -> bool {
         let cut = self.text.is_none() || self.text_truncated;
-        self.kind == FileKind::Mail || (cut && matches!(self.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook))
+        self.kind == FileKind::Mail
+            || (cut && matches!(self.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook | FileKind::Track))
     }
 }
 

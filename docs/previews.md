@@ -121,6 +121,9 @@ format.
   and where it was published; it sorts and filters like the CSV one.
 - Playlists (`.m3u`, `.m3u8`, `.pls`) as a table: title, duration, file or
   address, and how long they last.
+- Tracks and places (GPX, KML, KMZ, GeoJSON) drawn to scale with the profile
+  of the heights: length, climb, start, duration, average speed, list of the
+  places. No map is fetched. `m` shows the XML or JSON tree.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -320,6 +323,7 @@ every common format to L3 and never leave one below L1.
 | Windows shortcuts `.lnk`: target, arguments, folder | L2 | `shortcut_info` |
 | Bibliographies `.bib`: references sorted and filtered as a spreadsheet | L3 | `bibtex_view`, `table_order`, `preview_table` |
 | Playlists `.m3u`, `.m3u8`, `.pls`: titles, durations, files | L3 | `playlist_view` |
+| Tracks `.gpx`, `.kml`, `.kmz`, `.geojson`: drawn to scale, height profile, figures, places; no map behind | L3 | `geo_track`, `track_view` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
