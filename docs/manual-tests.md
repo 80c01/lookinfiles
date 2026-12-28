@@ -101,3 +101,18 @@ Tested on small generated files (`tests/fixtures/preview`) only:
 - [ ] A `.gv` file and a Markdown with `dot` blocks, with and without Graphviz;
       `+` / `-` and `m` on the file.
 - [ ] An `.rtf` of Word and one of WordPad or TextEdit: pages, lists, tables, `m`.
+
+## 7. Security fixes of 0.43.1
+
+- [ ] Windows: a Markdown, HTML and Org file naming `\\host\share\a.png` or
+      `file://host/a.png`: no connection to the host (Wireshark, port 445).
+- [ ] Windows: a `synctex.exe` beside a PDF, a `ctags.exe` in the folder the
+      program is started from: neither runs.
+- [ ] Windows: a page calling `window.open()` by itself opens no tab, a click on
+      a `target="_blank"` link does.
+- [ ] Windows: a file `a:b.txt` of a remote machine opens.
+- [ ] A page with an `<a download>` link clicked by a script: nothing is written
+      in the Downloads folder, the question to open the address appears.
+- [ ] A machine of `~/.ssh/config` with `ProxyJump` and `HostName`: it connects,
+      with OpenSSH and with libssh.
+- [ ] A notebook with a `.venv` on a remote machine: asked once, then its kernel.

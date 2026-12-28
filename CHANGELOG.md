@@ -246,9 +246,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A language server on a remote machine can no longer change files of this
   computer, and any server may only edit files after a command of yours.
-- Showing the state or the changes of a remote repository no longer starts the
-  file monitor, external diff or text conversion programs its configuration
-  names (its `clean` filters may still run).
+- Showing the state or the changes of a remote repository no longer starts any
+  program that its configuration names: file monitor, external diff, text
+  conversion, filters, hooks, transport of missing objects.
 - Windows: file names sent by a remote machine can no longer lead out of the
   folder they are copied to.
 - A remote branch whose name looks like an option is no longer passed to git as
@@ -256,6 +256,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The size of the file names in the copy of a remote repository is limited.
 - Browser tabs ask before a web page opens another application, and never let
   one open a `file:` address.
+- A project is asked about once before its `latexmkrc` or the Python of its
+  virtual environment runs, and a command of `.lookinfiles/tasks.toml` never
+  chosen before is shown before `F7` runs it.
+- Windows: a document that names a picture on a server no longer makes Windows
+  sign in there, and programs left in a project's folder are no longer started
+  instead of those of the `PATH`.
+- A file that is a list of addresses (HLS, DASH, SDP) under the name of a video
+  no longer contacts its servers when it is selected.
+- A web page can no longer write a file in the Downloads folder by itself
+  (Linux), nor open tabs without a click (Windows).
+- Machines of `~/.ssh/config` are reached by their name in that file, so that
+  all their settings apply (`ProxyJump`, `StrictHostKeyChecking`...); `Enter` no
+  longer accepts an unknown host key; a question sent by a machine says which
+  one asks; folder names are quoted for the `fish` shell too.
+- Links of Org documents open web and mail addresses, documents and pictures,
+  never a program; in Vim mode, the `%` of `:!` is quoted for the shell.
+- Small files made to fill the memory or never end are refused: JPEG, Arrow,
+  SQLite, property lists, MOBI, FB2, Android packages, AsciiDoc,
+  reStructuredText, Windows drawings, PDF outlines, PostScript, DjVu and
+  Graphviz; so are endless answers of a remote machine.
+- Tagging a project with ctags no longer reads the options left in it.
 
 ## [0.6.0] - 2026-11-07
 

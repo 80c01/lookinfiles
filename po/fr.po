@@ -16714,3 +16714,48 @@ msgstr "Serveur de langage de ce projet…"
 #: rust/lookin/src/code/code_trust.rs
 msgid "_Do Not Start"
 msgstr "_Ne pas démarrer"
+
+#, c-format
+msgid "%s asks:"
+msgstr "%s demande :"
+
+#, c-format
+msgid "%s took too long"
+msgstr "%s a pris trop de temps"
+
+msgid "Choose the task once: the project gives its command"
+msgstr "Choisissez la tâche une fois : sa commande vient du projet"
+
+msgid "Configuration of the Document"
+msgstr "Configuration du document"
+
+#, c-format
+msgid "File not opened from a link: %s"
+msgstr "Fichier non ouvert depuis un lien : %s"
+
+msgid "Python of the Project"
+msgstr "Python du projet"
+
+#, c-format
+msgid "Run the cells with the Python in %s? It is a program of this project. Otherwise, the Python of the system runs them."
+msgstr "Exécuter les cellules avec le Python de %s ? C’est un programme de ce projet. Sinon, le Python du système les exécute."
+
+msgid "The kernel starts: run the cells again"
+msgstr "Le noyau démarre : relancez les cellules"
+
+#, c-format
+msgid "The latexmkrc of %s can run any program. Compile with it? Without it, the document is compiled with your own settings."
+msgstr "Le latexmkrc de %s peut lancer n’importe quel programme. Compiler avec lui ? Sans lui, le document est compilé avec vos propres réglages."
+
+#, c-format
+msgid "[ %s: this picture is too large to be shown ]"
+msgstr "[ %s : cette image est trop grande pour être affichée ]"
+
+msgid "the remote command wrote too much"
+msgstr "la commande distante a trop écrit"
+
+msgid "the repository is too large to copy"
+msgstr "le dépôt est trop volumineux pour être copié"
+
+msgid "_Do Not Run"
+msgstr "_Ne pas exécuter"
