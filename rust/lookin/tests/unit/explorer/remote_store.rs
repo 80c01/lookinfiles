@@ -128,7 +128,7 @@ fn ssh_config() {
 
     let web = m(app, "ssh_web");
     assert_eq!(s(web.name_bytes()).as_deref(), Some("web"));
-    assert_eq!(s(web.host_bytes()).as_deref(), Some("web.example.com"));
+    assert_eq!(s(web.host_bytes()).as_deref(), Some("web")); // ssh reads its HostName itself
     assert_eq!(s(web.user_bytes()).as_deref(), Some("deploy"));
     assert_eq!(web.port, 2222);
     assert_eq!(s(web.identity_file_bytes()).as_deref(), Some("~/.ssh/id_web"));
@@ -299,7 +299,7 @@ fn parse_edges() {
     assert!(find(app, "ssh_db?").is_none());
     assert!(find(app, "rem_e").is_none());
     let low = m(app, "ssh_lower");
-    assert_eq!(s(low.host_bytes()).as_deref(), Some("low.example.com"));
+    assert_eq!(s(low.host_bytes()).as_deref(), Some("lower"));
     assert_eq!(low.port, 22);
     assert_eq!(m(app, "ssh_neg").port, 22);
     assert!(find(app, "ssh_last").is_some()); // the last host, no line after it

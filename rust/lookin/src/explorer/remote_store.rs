@@ -416,10 +416,10 @@ fn parse_remotes_xml(app: App, path: &std::path::Path) {
 
 impl Explorer {
     /// The machine read so far added if it has a host and no machine has its
-    /// name or host
-    fn end_host(&self, cur: Option<RemoteMachine>) {
-        let Some(c) = cur.filter(|c| c.host_bytes().is_some_and(|h| !h.is_empty())) else { return };
-        let (name, host) = (c.name_bytes(), c.host_bytes());
+    /// name or its host (that of HostName)
+    fn end_host(&self, cur: Option<(RemoteMachine, Vec<u8>)>) {
+        let Some((c, host)) = cur else { return };
+        let (name, host) = (c.name_bytes(), Some(host));
         let exists = self.remote_machines().iter().any(|e| {
             let e = e.borrow();
             e.name_bytes() == name || e.host_bytes() == host
@@ -433,7 +433,10 @@ impl Explorer {
         let Some(home) = glib::home_dir().into_os_string().into_string().ok().filter(|h| !h.is_empty()) else { return };
         let Ok(text) = std::fs::read(std::path::Path::new(&home).join(".ssh").join("config")) else { return };
 
-        let mut cur: Option<RemoteMachine> = None;
+        // With the address of its HostName. The machine keeps its name in the file
+        // as host: ssh then applies all that the file says about it (ProxyJump,
+        // StrictHostKeyChecking, HostKeyAlias...)
+        let mut cur: Option<(RemoteMachine, Vec<u8>)> = None;
         for raw in text.split(|&c| c == b'\n') {
             let line = g::strip(raw);
             if line.first() == Some(&b'#') || line.is_empty() {
@@ -462,11 +465,11 @@ impl Explorer {
                     c.set_remote_path(Some(b"~"));
                     c.set_identity_file(Some(b""));
                     c.from_ssh_config = true;
-                    cur = Some(c);
+                    cur = Some((c, val.to_vec()));
                 }
-            } else if let Some(c) = cur.as_mut() {
+            } else if let Some((c, address)) = cur.as_mut() {
                 if g::ascii_casecmp(key, b"HostName").is_eq() {
-                    c.set_host(Some(val));
+                    *address = val.to_vec();
                 } else if g::ascii_casecmp(key, b"User").is_eq() {
                     c.set_user(Some(val));
                 } else if g::ascii_casecmp(key, b"Port").is_eq() {
