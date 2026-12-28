@@ -17,6 +17,8 @@ use std::sync::{Condvar, Mutex};
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
 const TAR_BLOCK: usize = 512;
+/// The longest name of a file taken: the size is what the machine says
+const LONG_NAME_MAX: u64 = 1024 * 1024;
 const LIST_COMMAND: &str =
     "cd .git && find . -type f ! -name '*.lock' ! -path './lfs/*' -printf '%s %T@ %P\\0' 2>/dev/null";
 const TAR_COMMAND: &str = "cd .git && tar --format=ustar -cf - --null -T - 2>/dev/null";
@@ -184,6 +186,9 @@ pub fn git_mirror_extract(
         let kind = h[156];
         if kind == b'L' {
             // the long name, in the data
+            if size > LONG_NAME_MAX {
+                return Err(io_error(gio::IOErrorEnum::InvalidData, &tr("the copy of the repository was cut short")));
+            }
             let total = size.div_ceil(TAR_BLOCK as u64) * TAR_BLOCK as u64;
             let mut data = vec![0u8; total as usize];
             if total > 0 {

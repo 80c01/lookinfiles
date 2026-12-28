@@ -92,6 +92,13 @@ fn extract() {
     assert!(!extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
     assert!(err.is_some());
     assert_eq!(err.unwrap().kind::<gio::IOErrorEnum>(), Some(gio::IOErrorEnum::PartialInput));
+    // A long name of 8 GB announced: refused, not allocated
+    let mut a = Vec::new();
+    header(&mut a, None, "././@LongLink", 0o77777777777, b'L');
+    let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&a[..]));
+    let mut err: Option<glib::Error> = None;
+    assert!(!extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
+    assert_eq!(err.unwrap().kind::<gio::IOErrorEnum>(), Some(gio::IOErrorEnum::InvalidData));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
