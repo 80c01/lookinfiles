@@ -15,7 +15,7 @@ use crate::support::gui::{
 };
 use crate::support::{setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ControlFlow;
+use gtk4::glib::{ControlFlow, LogLevels};
 use gtk4::prelude::*;
 use gtk4::{Entry, GestureClick, Label, Orientation, SearchEntry, TextBuffer, TextView, Widget, Window};
 use lookin::chrome::help::create_help_panel;
@@ -241,6 +241,10 @@ fn tables() {
     if no_display() {
         return;
     }
+    // The page changed while a frame is drawn: GTK 4.14 may warn that a part
+    // of a new scrollbar is drawn before it has a size (the next frame has it)
+    let fatal = LogLevels::LEVEL_ERROR | LogLevels::LEVEL_CRITICAL;
+    let before = gtk4::glib::log_set_always_fatal(fatal);
     let w = &world_new();
     let app = w.app;
     show(app, None);
@@ -265,6 +269,7 @@ fn tables() {
     assert!(!heights.is_empty());
     assert!(heights.iter().all(|&(line, asked)| asked > 0 && line >= asked), "{heights:?}");
     world_free(w);
+    gtk4::glib::log_set_always_fatal(before);
 }
 
 /// Whether the place followed ends at the top of the view (or the page at its
