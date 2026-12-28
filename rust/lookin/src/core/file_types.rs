@@ -58,10 +58,11 @@ pub enum FileKind {
     MachO,
     Subtitles,
     Numpy,
+    Model,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 45] = [
+    pub const ALL: [FileKind; 46] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -107,6 +108,7 @@ impl FileKind {
         FileKind::MachO,
         FileKind::Subtitles,
         FileKind::Numpy,
+        FileKind::Model,
     ];
 }
 
@@ -435,6 +437,8 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("ssa", FileKind::Subtitles),
     ("npy", FileKind::Numpy),
     ("npz", FileKind::Numpy),
+    ("safetensors", FileKind::Model),
+    ("gguf", FileKind::Model),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -615,6 +619,7 @@ impl FileKind {
             FileKind::MachO => nc("file kind", "macOS Program"),
             FileKind::Subtitles => nc("file kind", "Subtitles"),
             FileKind::Numpy => nc("file kind", "NumPy Array"),
+            FileKind::Model => nc("file kind", "Model Weights"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)

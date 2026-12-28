@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Model weights (`.safetensors`, `.gguf`) are previewed: number of
+  parameters, metadata and tensors, reading only the header.
 - NumPy arrays (`.npy`, `.npz`) are previewed: type, shape and first values.
 - Subtitle files (`.srt`, `.vtt`, `.ass`) are previewed as a table: start,
   duration and text of each subtitle.

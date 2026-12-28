@@ -541,6 +541,7 @@ Layers, from bottom to top
     `parquet_pages` (decompression, levels and value encodings; ZSTD with
     `HAVE_ZSTD`);
     `numpy_view` (NumPy `.npy` and `.npz`: type, shape, first values),
+    `model_info` (headers of `.safetensors` and `.gguf` model weights),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

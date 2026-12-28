@@ -14,8 +14,8 @@ use crate::formats::byte_source::ByteSource;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, notebook, numpy_view, parquet_view,
-    pcap_info, pe_info, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
+    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook, numpy_view,
+    parquet_view, pcap_info, pe_info, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -593,6 +593,15 @@ pub(super) fn build_numpy(input: &Input, _c: Option<&gio::Cancellable>) -> Built
         tr("NumPy array")
     };
     Ok(input.titled_body(label.as_bytes(), &body))
+}
+
+pub(super) fn build_model(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let mut source = ByteSource::open(input.path_bytes())?;
+    let gguf = input.head.starts_with(b"GGUF");
+    let info = if gguf { model_info::gguf_read(&mut source) } else { model_info::safetensors_read(&mut source) }?;
+    let mut body = OwnedDoc::new();
+    info.append(&mut body.writer());
+    Ok(input.titled_body(tr("Model weights").as_bytes(), &body))
 }
 
 // --- Binary formats read whole ---
