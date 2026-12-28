@@ -62,6 +62,8 @@ format.
   the `winmail.dat` (TNEF) attachments Outlook adds to mails. Outlook data
   files (`.pst`, `.ost`) and Outlook Express folders (`.dbx`) show a card
   with their format, size and encryption.
+- Comic books (`.cbz`, `.cbr`, `.cb7`, `.cbt`), a page at a time: `PgDn` /
+  `PgUp` turn the pages, `+` / `-` zoom, `m` lists the files of the archive.
 - EPUB books (cover, metadata, contents, first chapters) and Jupyter
   notebooks (Markdown cells with their attached pictures, highlighted code, text, image, formula,
   Markdown and HTML outputs: a pandas DataFrame as a table, at most 60 rows; an output that
@@ -328,6 +330,7 @@ every common format to L3 and never leave one below L1.
 | Mailboxes (mbox), Maildir and MH folders | L2 | `mail_box`, `mail_dir` |
 | Outlook stores `.pst` / `.ost`, Outlook Express `.dbx` | L1 | `mail_store` |
 | EPUB | L2–L3 | `epub` |
+| Comic books `.cbz`, `.cbt`; `.cbr`, `.cb7` with libarchive: a page at a time | L3 | `comic`, `picture_pixels` |
 | Man pages (gzipped too) | L2 | `man_view` |
 | Archives (ZIP, tar, gzip, ar; 7z, RAR, xz, ISO... with libarchive) | L2 | `archive_listing` (also opened as folders in the explorer: `archive_tree`) |
 | Certificates, keys, requests | L2 | `cert_view` |

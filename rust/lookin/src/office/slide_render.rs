@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::picture_pixels::pixbuf_surface;
 use crate::formats::png_encode::{png_encode_xrgb32, PNG_ENCODE_FAST};
 use crate::gettext::tr;
 use crate::glib;
@@ -467,28 +468,7 @@ fn picture_surface(picture: &gtk4::glib::Bytes, want_w: i32, want_h: i32) -> Opt
     let ok = loader.write(bytes).is_ok();
     let ok = loader.close().is_ok() && ok;
     let pix = if ok { loader.pixbuf()? } else { return None };
-    let (w, h) = (pix.width(), pix.height());
-    let n = pix.n_channels() as usize;
-    let stride = pix.rowstride() as usize;
-    let alpha = pix.has_alpha();
-    let src = pix.read_pixel_bytes();
-    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
-    let dstride = surface.stride() as usize;
-    {
-        // Over cairo's limits: not drawn
-        let mut dst = surface.data().ok()?;
-        for y in 0..h as usize {
-            for x in 0..w as usize {
-                let at = y * stride + x * n;
-                let Some(p) = src.get(at..at + n.min(4)) else { continue };
-                let a = if alpha { p[3] as u32 } else { 255 };
-                let (r, g, b) = (p[0] as u32 * a / 255, p[1] as u32 * a / 255, p[2] as u32 * a / 255);
-                let px = (a << 24) | (r << 16) | (g << 8) | b;
-                let d = y * dstride + x * 4;
-                dst[d..d + 4].copy_from_slice(&px.to_ne_bytes());
-            }
-        }
-    } // marked dirty here
+    let surface = pixbuf_surface(&pix)?;
     PICTURE_CACHE.with_borrow_mut(|c| {
         if let Some(m) = c.as_mut() {
             m.insert(key, surface.clone());

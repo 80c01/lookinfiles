@@ -191,6 +191,8 @@ fn detect_binary() {
     assert_eq!(detect("data.npz", b"PK\x03\x04\x14\0"), FileKind::Numpy);
     assert_eq!(detect("model", b"GGUF\x03\0\0\0"), FileKind::Model);
     assert_eq!(detect("model.safetensors", b"\x40\0\0\0\0\0\0\0{\"a\""), FileKind::Model);
+    assert_eq!(detect("a.cbz", b"PK\x03\x04\x14\0"), FileKind::Comic);
+    assert_eq!(detect("a.cbr", b"Rar!\x1A\x07\0"), FileKind::Comic);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

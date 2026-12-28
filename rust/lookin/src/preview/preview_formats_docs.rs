@@ -26,7 +26,7 @@ use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
-use crate::office::{docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::office::{comic, docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use gtk4::gio;
@@ -556,6 +556,16 @@ pub(super) fn build_document(input: &Input, _cancellable: Option<&gio::Cancellab
     // The text view (m)
     let html = odf::odf_file_to_html(path, MAX_TEXT)?;
     Ok(OwnedDoc::new_source(SOURCE_HTML, &html))
+}
+
+// --- Comic books ---
+
+pub(super) fn build_comic(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    if input.raw {
+        return super::build_archive(input, cancellable); // m: what the archive holds
+    }
+    comic::comic_preview(input.path_bytes(), input.name, input.page, input.zoom, cancellable)
+        .map_err(BuildError::Failed)
 }
 
 // --- Subtitles ---

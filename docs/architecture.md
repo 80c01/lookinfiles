@@ -541,6 +541,8 @@ Layers, from bottom to top
     `parquet_pages` (decompression, levels and value encodings; ZSTD with
     `HAVE_ZSTD`);
     `numpy_view` (NumPy `.npy` and `.npz`: type, shape, first values),
+    `picture_pixels` (pictures decoded in the worker into the pixels of a
+    preview document),
     `model_info` (headers of `.safetensors` and `.gguf` model weights),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
@@ -554,7 +556,8 @@ Layers, from bottom to top
   - archives and documents: `archive_listing` (ZIP, tar, gzip, ar with
     GLib; every libarchive format with `HAVE_LIBARCHIVE`, else only named),
     `zip_xml` (XML parts of ZIP-based documents: `GMarkupParser`,
-    relationship targets, names without their prefix), `epub` (EPUB 2 / 3
+    relationship targets, names without their prefix), `comic` (comic books: the
+    pictures of an archive as pages), `epub` (EPUB 2 / 3
     to HTML: metadata, cover, contents, first chapters), `rtf` (RTF to
     simple HTML: text styles, tables, pictures, `\info`);
   - media: `exif` (photo details of JPEG, TIFF, PNG, WebP), `media_tags`

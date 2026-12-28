@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Comic books (`.cbz`, `.cbr`, `.cb7`, `.cbt`) open on their first page;
+  `PgDn` / `PgUp` turn the pages and `m` lists the files of the archive.
 - Model weights (`.safetensors`, `.gguf`) are previewed: number of
   parameters, metadata and tensors, reading only the header.
 - NumPy arrays (`.npy`, `.npz`) are previewed: type, shape and first values.

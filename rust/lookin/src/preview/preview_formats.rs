@@ -490,7 +490,7 @@ impl DocWriter<'_> {
     }
 }
 
-fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+pub(crate) fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let listing = archive_list(input.path_bytes(), ARCHIVE_MAX_ENTRIES, cancellable);
     let format = match &listing {
         Ok(l) => Some(l.format.clone()),
@@ -748,6 +748,7 @@ impl FileKind {
             FileKind::Subtitles => docs::build_subtitles,
             FileKind::Numpy => docs::build_numpy,
             FileKind::Model => docs::build_model,
+            FileKind::Comic => docs::build_comic,
             _ => return None,
         })
     }
@@ -760,7 +761,7 @@ impl FileKind {
     /// true if kind has a preview of its source (raw), not only rendered
     pub fn has_raw_builder(self) -> bool {
         // Word and OpenDocument text: pages / text
-        self.data_tree_builder().is_some() || self == FileKind::Document || self == FileKind::Ole
+        self.data_tree_builder().is_some() || matches!(self, FileKind::Document | FileKind::Ole | FileKind::Comic)
     }
 }
 

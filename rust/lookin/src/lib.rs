@@ -337,6 +337,7 @@ pub mod media {
 }
 
 pub mod office {
+    pub mod comic;
     pub mod doc_pages;
     pub mod doc_reader;
     pub mod doc_writer;
@@ -574,6 +575,7 @@ pub mod formats {
     pub mod parquet_view;
     pub mod pcap_info;
     pub mod pe_info;
+    pub mod picture_pixels;
     pub mod png_encode;
     pub mod pyc_info;
     pub mod side_diff;

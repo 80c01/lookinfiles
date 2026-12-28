@@ -52,6 +52,12 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(0, b"\x93NUMPY") || (h(0, b"PK\x03\x04") && by_name == FileKind::Numpy) {
         return FileKind::Numpy; // an array (.npy), an archive of them (.npz)
     }
+    // A comic book is an archive of pictures, known by its name
+    if by_name == FileKind::Comic
+        && (h(0, b"PK\x03\x04") || h(0, b"Rar!\x1A\x07") || h(0, b"7z\xBC\xAF\x27\x1C") || h(257, b"ustar"))
+    {
+        return FileKind::Comic;
+    }
     if h(0, b"PK\x03\x04") || h(0, b"PK\x05\x06") {
         if matches!(by_name, FileKind::Document | FileKind::Spreadsheet | FileKind::Presentation | FileKind::Ebook) {
             return by_name;

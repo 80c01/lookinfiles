@@ -59,10 +59,11 @@ pub enum FileKind {
     Subtitles,
     Numpy,
     Model,
+    Comic,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 46] = [
+    pub const ALL: [FileKind; 47] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -109,6 +110,7 @@ impl FileKind {
         FileKind::Subtitles,
         FileKind::Numpy,
         FileKind::Model,
+        FileKind::Comic,
     ];
 }
 
@@ -281,7 +283,6 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("nupkg", FileKind::Archive),
     ("vsix", FileKind::Archive),
     ("xpi", FileKind::Archive),
-    ("cbz", FileKind::Archive),
     ("tar", FileKind::Archive),
     ("tgz", FileKind::Archive),
     ("gz", FileKind::Archive),
@@ -296,7 +297,6 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("tzst", FileKind::Archive),
     ("7z", FileKind::Archive),
     ("rar", FileKind::Archive),
-    ("cbr", FileKind::Archive),
     ("deb", FileKind::Archive),
     ("a", FileKind::Archive),
     ("iso", FileKind::Archive),
@@ -439,6 +439,10 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("npz", FileKind::Numpy),
     ("safetensors", FileKind::Model),
     ("gguf", FileKind::Model),
+    ("cbz", FileKind::Comic),
+    ("cbr", FileKind::Comic),
+    ("cb7", FileKind::Comic),
+    ("cbt", FileKind::Comic),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -620,6 +624,7 @@ impl FileKind {
             FileKind::Subtitles => nc("file kind", "Subtitles"),
             FileKind::Numpy => nc("file kind", "NumPy Array"),
             FileKind::Model => nc("file kind", "Model Weights"),
+            FileKind::Comic => nc("file kind", "Comic Book"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -722,7 +727,8 @@ impl FileKind {
             | FileKind::Notebook
             | FileKind::Rtf
             | FileKind::Ole
-            | FileKind::Mail => FileFamily::Documents,
+            | FileKind::Mail
+            | FileKind::Comic => FileFamily::Documents,
             FileKind::Image => FileFamily::Images,
             FileKind::Video => FileFamily::Videos,
             FileKind::Audio => FileFamily::Audio,
