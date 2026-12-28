@@ -24,6 +24,12 @@ struct ListRun {
     done: Done<Entries>,
 }
 
+/// A name of a folder, not a path: on Windows '\\' separates too, and would
+/// lead out of the machine's folder
+fn name_usable(name: &[u8], windows: bool) -> bool {
+    !matches!(name, b"" | b"." | b"..") && !name.contains(&b'/') && !(windows && name.contains(&b'\\'))
+}
+
 impl ListRun {
     fn read(self, c: &Rc<Core>) {
         c.send(c.on_handle(SFTP_READDIR, &self.handle), move |c, reply| self.got(c, reply));
@@ -50,7 +56,7 @@ impl ListRun {
             let name = fields.get_str().unwrap_or_default().into_bytes();
             fields.get_str(); // the long name
             let Some(a) = fields.get_attrs() else { break };
-            if !matches!(&name[..], b"" | b"." | b"..") && !name.contains(&b'/') {
+            if name_usable(&name, cfg!(windows)) {
                 self.entries.push((name, SftpStat::of(&a)));
             }
         }
@@ -441,5 +447,19 @@ impl Sftp {
             done: Box::new(done),
         };
         self.0.lstat(path, move |c, there| job.seen(c, there));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_usable;
+
+    #[test]
+    fn names() {
+        assert!(name_usable(b"a.txt", true));
+        assert!(!name_usable(b"..", false));
+        assert!(!name_usable(b"../x", false));
+        assert!(name_usable(b"a\\b", false));
+        assert!(!name_usable(b"..\\x", true));
     }
 }

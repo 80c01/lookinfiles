@@ -49,9 +49,12 @@ pub fn git_mirror_parse_listing(data: &[u8]) -> HashMap<Vec<u8>, Vec<u8>> {
     parse_records(data).into_iter().map(|(path, stamp)| (path.to_vec(), stamp.to_vec())).collect()
 }
 
-/// A path of the archive that stays below its folder
+/// A path of the archive that stays below its folder, on Windows too: git
+/// has no '\\' nor ':' in the names it makes, separator and drive there
 fn safe_path(rel: &[u8]) -> bool {
-    !(rel.is_empty() || rel[0] == b'/') && !rel.split(|&c| c == b'/').any(|part| part == b"..")
+    !(rel.is_empty() || rel[0] == b'/')
+        && !rel.iter().any(|c| b"\\:".contains(c))
+        && !rel.split(|&c| c == b'/').any(|part| part == b"..")
 }
 
 /// The octal number of a header field
@@ -330,7 +333,7 @@ fn sync(top: &[u8], root: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut
     let mut wanted = Vec::new();
     let mut seen = HashSet::new();
     for (k, _) in &remote {
-        if !seen.insert(*k) {
+        if !safe_path(k) || !seen.insert(*k) {
             continue;
         }
         let v = remote_map[k];

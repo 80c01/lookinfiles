@@ -45,6 +45,9 @@ Linux on 2026-12-26: it works. The steps below were not noted one by one.
 - [ ] A build or test task (`F7`): its output, a failing one, Stop.
 - [ ] The Git tab and a search in the files of the machine.
 - [ ] Cut the network, then reconnect.
+- [ ] From Windows: the Git tab of a repository of the machine still shows its
+  history (names with `\` or `:` are refused in the copy of its `.git`), and a
+  file with `\` in its name is not listed.
 
 ## 4. Browser tabs with WebKitGTK, Linux
 

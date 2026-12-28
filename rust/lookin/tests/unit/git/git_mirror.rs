@@ -68,6 +68,10 @@ fn extract() {
     data(&mut a, "xy");
     header(&mut a, None, "../escape", 2, b'0');
     data(&mut a, "no");
+    header(&mut a, None, "..\\escape", 2, b'0'); // out of the folder on Windows
+    data(&mut a, "no");
+    header(&mut a, None, "C:escape", 2, b'0');
+    data(&mut a, "no");
     a.extend_from_slice(&[0u8; 1024]);
     let dir = tmp_dir("mirror-XXXXXX");
     let dir_s = dir.to_str().unwrap();
@@ -81,6 +85,8 @@ fn extract() {
     assert!(dir.join("refs/heads/dev").is_file());
     assert_eq!(std::fs::read_to_string(dir.join("objects/x")).unwrap(), "xy"); // the long name
     assert!(!dir.parent().unwrap().join("escape").exists());
+    assert!(!dir.join("..\\escape").exists());
+    assert!(!dir.join("C:escape").exists());
     // Cut short
     let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&a[..512 + 2]));
     assert!(!extract_from(input.upcast_ref(), dir_s, &mut files, &mut err));
