@@ -319,14 +319,21 @@ pub fn package_info(
     if !head.starts_with(b"PK") {
         return None;
     }
-    let is_metadata = |e: &&&[u8]| e.ends_with(b".dist-info/METADATA") && e.iter().filter(|&&b| b == b'/').count() == 1;
-    let zip = || ZipReader::open(path).ok();
-    if let Some(entry) = entries.iter().find(is_metadata) {
-        let text = zip()?.read(entry, MAX_CONTROL).ok()?;
+    const MANIFEST: &[u8] = b"AndroidManifest.xml";
+    let is_metadata = |e: &[u8]| e.ends_with(b".dist-info/METADATA") && e.iter().filter(|&&b| b == b'/').count() == 1;
+    // The names given may stop before those of a large package
+    let name = path.to_ascii_lowercase();
+    let known = name.ends_with(b".whl") || name.ends_with(b".apk");
+    if !known && !entries.iter().any(|e| *e == MANIFEST || is_metadata(e)) {
+        return None;
+    }
+    let zip = ZipReader::open(path).ok()?;
+    if let Some(entry) = (0..zip.n_entries()).filter_map(|i| zip.name(i)).find(|e| is_metadata(e)) {
+        let text = zip.read(entry, MAX_CONTROL).ok()?;
         return Some(wheel_parse(&String::from_utf8_lossy(&text))).filter(|i| !i.name.is_empty());
     }
-    if entries.iter().any(|&e| e == b"AndroidManifest.xml") {
-        return apk_parse(&zip()?.read(b"AndroidManifest.xml", MAX_CONTROL).ok()?);
+    if zip.has(MANIFEST) {
+        return apk_parse(&zip.read(MANIFEST, MAX_CONTROL).ok()?);
     }
     None
 }

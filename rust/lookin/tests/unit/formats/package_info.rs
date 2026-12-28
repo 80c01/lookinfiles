@@ -55,7 +55,10 @@ fn wheel() {
     zip.add("demo/__init__.py", "", false);
     zip.add("demo-1.2.dist-info/METADATA", METADATA, true);
     std::fs::write(&path, zip.finish_vec()).unwrap();
-    assert_eq!(of_file(path.to_str().unwrap()), Some(i));
+    assert_eq!(of_file(path.to_str().unwrap()).as_ref(), Some(&i));
+    // Its description is after the names listed
+    let head = std::fs::read(&path).unwrap();
+    assert_eq!(package_info(path.to_str().unwrap().as_bytes(), &head, &[b"demo/__init__.py"], None), Some(i));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
