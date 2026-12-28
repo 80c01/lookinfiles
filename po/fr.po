@@ -15095,6 +15095,332 @@ msgstr "Ouvrir l’espace de travail"
 msgid "Close Workspace"
 msgstr "Fermer l’espace de travail"
 
+msgctxt "file kind"
+msgid "Windows Program"
+msgstr "Programme Windows"
+
+msgctxt "file kind"
+msgid "macOS Program"
+msgstr "Programme macOS"
+
+msgctxt "file kind"
+msgid "Subtitles"
+msgstr "Sous-titres"
+
+msgctxt "file kind"
+msgid "NumPy Array"
+msgstr "Tableau NumPy"
+
+msgctxt "file kind"
+msgid "Model Weights"
+msgstr "Poids de modèle"
+
+msgctxt "file kind"
+msgid "Comic Book"
+msgstr "Bande dessinée"
+
+msgctxt "file kind"
+msgid "Property List"
+msgstr "Liste de propriétés"
+
+msgctxt "file kind"
+msgid "Windows Shortcut"
+msgstr "Raccourci Windows"
+
+msgctxt "file kind"
+msgid "Bibliography"
+msgstr "Bibliographie"
+
+msgctxt "file kind"
+msgid "Playlist"
+msgstr "Liste de lecture"
+
+msgctxt "file kind"
+msgid "Track"
+msgstr "Trace"
+
+msgid "no reference found"
+msgstr "aucune référence trouvée"
+
+msgid "Year"
+msgstr "Année"
+
+msgid "Published in"
+msgstr "Publié dans"
+
+msgid "no track nor place found"
+msgstr "aucune trace ni aucun lieu trouvé"
+
+msgid "iOS Simulator"
+msgstr "Simulateur iOS"
+
+msgid "Not a macOS program, or a damaged one"
+msgstr "Ce n’est pas un programme macOS, ou il est endommagé"
+
+msgid "macOS object file"
+msgstr "Fichier objet macOS"
+
+msgid "macOS program"
+msgstr "Programme macOS"
+
+msgid "macOS library"
+msgstr "Bibliothèque macOS"
+
+msgid "macOS plug-in"
+msgstr "Module macOS"
+
+msgid "macOS debug symbols"
+msgstr "Symboles de débogage macOS"
+
+msgid "macOS system extension"
+msgstr "Extension système macOS"
+
+msgid "macOS binary"
+msgstr "Binaire macOS"
+
+msgid "Needs"
+msgstr "Nécessite"
+
+msgid "Install name"
+msgstr "Nom d’installation"
+
+msgid "Run path"
+msgstr "Chemin d’exécution"
+
+msgid "present (not verified)"
+msgstr "présente (non vérifiée)"
+
+msgid "Encrypted"
+msgstr "Chiffré"
+
+#, c-format
+msgid "The details below are those of %s."
+msgstr "Les détails ci-dessous sont ceux de %s."
+
+msgid "Linked libraries"
+msgstr "Bibliothèques liées"
+
+msgid "Exported symbols"
+msgstr "Symboles exportés"
+
+msgid "Not a file of model weights, or a damaged one"
+msgstr "Ce n’est pas un fichier de poids de modèle, ou il est endommagé"
+
+#, c-format
+msgid "GGUF version %u cannot be read"
+msgstr "La version %u de GGUF ne peut pas être lue"
+
+msgid "Parameters"
+msgstr "Paramètres"
+
+msgid "Tensors"
+msgstr "Tenseurs"
+
+msgid "Shape"
+msgstr "Forme"
+
+msgid "Not a NumPy array, or a damaged one"
+msgstr "Ce n’est pas un tableau NumPy, ou il est endommagé"
+
+msgid "a single value"
+msgstr "une seule valeur"
+
+#, c-format
+msgid "The part shown is [%s]."
+msgstr "La partie affichée est [%s]."
+
+#, c-format
+msgid "Only the first %1$s rows and %2$s columns are shown."
+msgstr "Seules les %1$s premières lignes et %2$s premières colonnes sont affichées."
+
+msgid "by columns (Fortran)"
+msgstr "par colonnes (Fortran)"
+
+msgid "by rows (C)"
+msgstr "par lignes (C)"
+
+msgid "Order"
+msgstr "Ordre"
+
+msgid "no array found"
+msgstr "aucun tableau trouvé"
+
+msgid "Arrays"
+msgstr "Tableaux"
+
+msgid "Not a Windows program, or a damaged one"
+msgstr "Ce n’est pas un programme Windows, ou il est endommagé"
+
+msgid "Driver or native program"
+msgstr "Pilote ou programme natif"
+
+msgid "Boot application"
+msgstr "Application de démarrage"
+
+msgid "Product"
+msgstr "Produit"
+
+msgid "File version"
+msgstr "Version fichier"
+
+#, c-format
+msgid "Only the first %s are shown."
+msgstr "Seuls les %s premiers sont affichés."
+
+msgid "Windows library"
+msgstr "Bibliothèque Windows"
+
+msgid "Windows program"
+msgstr "Programme Windows"
+
+msgid "Runtime"
+msgstr "Environnement"
+
+msgid "Built"
+msgstr "Compilé le"
+
+msgid "Version details"
+msgstr "Détails de version"
+
+msgid "Imported libraries"
+msgstr "Bibliothèques importées"
+
+#, c-format
+msgid "%s functions"
+msgstr "%s fonctions"
+
+msgid "Exported functions"
+msgstr "Fonctions exportées"
+
+msgid "no title found"
+msgstr "aucun titre trouvé"
+
+msgid "Duration"
+msgstr "Durée"
+
+#, c-format
+msgid "%s of data"
+msgstr "%s de données"
+
+msgid "damaged"
+msgstr "endommagé"
+
+msgid "Not a binary property list, or a damaged one"
+msgstr "Ce n’est pas une liste de propriétés binaire, ou elle est endommagée"
+
+msgid "Not a Windows shortcut, or a damaged one"
+msgstr "Ce n’est pas un raccourci Windows, ou il est endommagé"
+
+msgid "Starts in"
+msgstr "Démarre dans"
+
+msgid "maximized"
+msgstr "agrandie"
+
+msgid "minimized"
+msgstr "réduite"
+
+msgid "Target size"
+msgstr "Taille de la cible"
+
+msgid "Target changed"
+msgstr "Cible modifiée le"
+
+msgid "The target is not a file: an item of Windows, such as a settings page or an application."
+msgstr "La cible n’est pas un fichier : c’est un élément de Windows, comme une page de paramètres ou une application."
+
+msgid "no subtitles found"
+msgstr "aucun sous-titre trouvé"
+
+msgid "Text"
+msgstr "Texte"
+
+msgid "This page cannot be read."
+msgstr "Cette page ne peut pas être lue."
+
+msgid "no page found in this comic book"
+msgstr "aucune page trouvée dans cette bande dessinée"
+
+#, c-format
+msgid "Page %1$u of %2$u · PgUp / PgDn"
+msgstr "Page %1$u sur %2$u · PgUp / PgDn"
+
+msgid "This page cannot be decoded."
+msgstr "Cette page ne peut pas être décodée."
+
+msgid "Track"
+msgstr "Trace"
+
+msgid "NumPy archive"
+msgstr "Archive NumPy"
+
+msgid "NumPy array"
+msgstr "Tableau NumPy"
+
+msgid "Model weights"
+msgstr "Poids de modèle"
+
+msgid "Windows shortcut"
+msgstr "Raccourci Windows"
+
+#, c-format
+msgid "The bar is %s long. Start in green, end in red."
+msgstr "La barre représente %s. Départ en vert, arrivée en rouge."
+
+msgid "Length"
+msgstr "Longueur"
+
+msgid "Climb"
+msgstr "Dénivelé"
+
+msgid "Heights"
+msgstr "Altitudes"
+
+msgid "Average speed"
+msgstr "Vitesse moyenne"
+
+msgid "Points"
+msgstr "Points"
+
+msgid "Places"
+msgstr "Lieux"
+
+msgid "Latitude"
+msgstr "Latitude"
+
+msgid "Longitude"
+msgstr "Longitude"
+
+#, c-format
+msgid "Bibliography · %s reference"
+msgid_plural "Bibliography · %s references"
+msgstr[0] "Bibliographie · %s référence"
+msgstr[1] "Bibliographie · %s références"
+
+#, c-format
+msgid "%s value"
+msgid_plural "%s values"
+msgstr[0] "%s valeur"
+msgstr[1] "%s valeurs"
+
+#, c-format
+msgid "Playlist · %s title"
+msgid_plural "Playlist · %s titles"
+msgstr[0] "Liste de lecture · %s titre"
+msgstr[1] "Liste de lecture · %s titres"
+
+#, c-format
+msgid "Binary property list · %s key"
+msgid_plural "Binary property list · %s keys"
+msgstr[0] "Liste de propriétés binaire · %s clé"
+msgstr[1] "Liste de propriétés binaire · %s clés"
+
+#, c-format
+msgid "%s subtitle"
+msgid_plural "%s subtitles"
+msgstr[0] "%s sous-titre"
+msgstr[1] "%s sous-titres"
+
 #~ msgid "Applied as you choose it"
 #~ msgstr "Appliqué dès que vous le choisissez"
 
