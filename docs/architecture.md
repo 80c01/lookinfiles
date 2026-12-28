@@ -1816,7 +1816,9 @@ Layers, from bottom to top
 - `code_intel` — language servers for code navigation: one `LspClient` per
   project and command, open tabs synchronized before each request, results
   with byte columns; FALSE when no server serves the tab (callers then use
-  the index). Every request goes out through one function; a new one goes
+  the index). A server starts only in a project the user agreed to
+  (`lsp_trust`, layer 1: `trust.ini`); else `ServerTrustNeeded` has
+  `code_trust` ask in a bar above the tabs. Every request goes out through one function; a new one goes
   in its own module with `code_intel_request()` (raw result, params built
   once the server is known; docs/code-nav.md, "Adding a request"). `code_help` — help cards (`GtkPopover` parented to the tab
   container, never the text view) and signature help, from `code_intel` or

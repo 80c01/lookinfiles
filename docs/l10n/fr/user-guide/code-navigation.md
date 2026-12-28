@@ -123,8 +123,16 @@ l’éditeur va à la première utilisation du nom dans la fonction actuelle.
 
 ## Configurer un serveur de langage
 
-Installez le serveur de votre langage ; LookinFiles le démarre quand vous
-ouvrez un fichier de ce langage. Pour changer la commande, ou désactiver un
+Installez le serveur de votre langage. La première fois que vous ouvrez un
+fichier de ce langage dans un projet, une barre au-dessus du texte demande s’il
+faut démarrer le serveur : il peut exécuter des programmes du projet (scripts de
+construction, macros, greffons), donc ne choisissez **Démarrer** que pour un
+projet de confiance. Avec **Ne pas démarrer**, ou tant que vous n’avez pas
+répondu, ctags et l’index intégré servent le projet. La réponse est retenue pour
+ce dossier ; pour la changer, lancez **Serveur de langage de ce projet…** depuis
+la palette de commandes.
+
+Pour changer la commande, ou désactiver un
 serveur, écrivez `~/.config/lookinfiles/lsp.ini` :
 
 ```ini

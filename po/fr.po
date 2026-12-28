@@ -16098,3 +16098,41 @@ msgstr "Arrêt après %s lignes : toutes les lire prend trop de temps."
 
 msgid "The rest of the table is neither sorted nor filtered."
 msgstr "Le reste de la table n’est ni trié ni filtré."
+
+#: rust/lookin/src/code/code_trust.rs
+#, c-format
+msgid "Start the language server in %s? It can run programs of this project."
+msgstr "Démarrer le serveur de langage dans %s ? Il peut exécuter des programmes de ce projet."
+
+#: rust/lookin/src/code/code_trust.rs
+#, c-format
+msgid "Answer not saved: %s"
+msgstr "Réponse non enregistrée : %s"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "Do Not Start"
+msgstr "Ne pas démarrer"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "Start the Language Server of This Project"
+msgstr "Démarrer le serveur de langage de ce projet"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "Use the Index Only in This Project"
+msgstr "Utiliser seulement l’index dans ce projet"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "No language server for this file"
+msgstr "Pas de serveur de langage pour ce fichier"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "Language Server of This Project"
+msgstr "Serveur de langage de ce projet"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "Language Server of This Project…"
+msgstr "Serveur de langage de ce projet…"
+
+#: rust/lookin/src/code/code_trust.rs
+msgid "_Do Not Start"
+msgstr "_Ne pas démarrer"

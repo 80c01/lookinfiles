@@ -16,6 +16,7 @@ use crate::chrome::ui;
 use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
+use crate::code::code_trust::code_trust_refresh;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
 use crate::core::app_types::EditorTab;
@@ -294,6 +295,7 @@ pub(crate) unsafe fn main_window_build(
     subscribe(app, AppEvent::EditPath, editor_edit_requested);
     subscribe(app, AppEvent::StatusChanged, |app| app.editors.modes_refresh_bars());
     subscribe(app, AppEvent::DiagnosticsChanged, code_problems_refresh);
+    subscribe(app, AppEvent::ServerTrustNeeded, code_trust_refresh);
     subscribe(app, AppEvent::ChromeChanged, code_problems_folder_changed);
     subscribe(app, AppEvent::GitStatusChanged, |app| app.editors.modes_refresh_git());
     subscribe(app, AppEvent::LayoutChanged, workspace::workspace_save_current);

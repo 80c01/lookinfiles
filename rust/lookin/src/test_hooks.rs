@@ -55,6 +55,10 @@ pub fn volume_monitor() -> gtk4::gio::VolumeMonitor {
     VOLUME_MONITOR_GET.get().map_or_else(gtk4::gio::VolumeMonitor::get, |f| f())
 }
 
+/// Whether the language server of the project at a folder may start, without
+/// asking: the suites with a fake server (tests/unit/support/fake_lsp.rs)
+pub static LSP_TRUSTED: Hook<fn(&[u8]) -> bool> = Hook::new();
+
 /// The state set on a gesture: canvas_menu claims its right click; the
 /// test of canvas_menu records it (a press made by hand has no sequence)
 pub static GESTURE_SET_STATE: Hook<fn(&gtk4::Gesture, gtk4::EventSequenceState) -> bool> = Hook::new();

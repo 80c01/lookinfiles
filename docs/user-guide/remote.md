@@ -180,7 +180,9 @@ language's list (or the one set in `lsp.ini`) installed on the machine is
 started through ssh in a login shell, so the programs of `~/.local/bin` and
 the like are found. The paths in what is said to it and what it answers
 are written as the machine knows them. Nothing is installed on the machine:
-a language without a server there just has no diagnostics.
+a language without a server there just has no diagnostics. As for a local
+project, the server starts once you agreed to it
+([code navigation](code-navigation.md#setting-up-a-language-server)).
 
 ## Deep Search
 

@@ -13,6 +13,7 @@ use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
+use crate::code::code_trust::code_trust_ask;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::AppEvent;
 use crate::core::app_events::{app_emit, notice};
@@ -79,6 +80,9 @@ fn c_format_sel(a: App, t: &Tab) {
 }
 fn c_actions(a: App, t: &Tab) {
     code_actions_show(a, t, MSG);
+}
+fn c_trust(a: App, t: &Tab) {
+    code_trust_ask(a, t);
 }
 fn c_rename(a: App, t: &Tab) {
     code_rename_start(a, t, MSG);
@@ -247,7 +251,7 @@ macro_rules! cmd {
     };
 }
 
-static COMMANDS: [Command; 55] = [
+static COMMANDS: [Command; 56] = [
     cmd!("format", N_("Format Document"), "Shift+Alt+F", true, c_format),
     cmd!("format-selection", N_("Format Selection"), "Ctrl+K Ctrl+F", true, c_format_sel),
     cmd!("code-actions", N_("Code Actions…"), "Ctrl+.", true, c_actions),
@@ -266,6 +270,7 @@ static COMMANDS: [Command; 55] = [
     cmd!("previous-problem", N_("Go to Previous Problem"), "Shift+F8", true, c_prev_problem),
     cmd!("help", N_("Show Help Card"), "Ctrl+K Ctrl+I", true, c_help),
     cmd!("signature", N_("Show Signature"), "Ctrl+Shift+Space", true, c_signature),
+    cmd!("language-server", N_("Language Server of This Project…"), None, true, c_trust),
     cmd!("tagbar", N_("Toggle Tagbar"), "Ctrl+K Ctrl+O", true, c_tagbar),
     cmd!("expand-selection", N_("Expand Selection"), "Shift+Alt+Right", true, c_expand),
     cmd!("shrink-selection", N_("Shrink Selection"), "Shift+Alt+Left", true, c_shrink),

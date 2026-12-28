@@ -268,6 +268,7 @@ pub fn init(name: Option<&str>, keys: Option<&str>) {
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     STATE.set(Some(State { dir, config, autos: String::new(), name }));
+    lookin::test_hooks::LSP_TRUSTED.set(Some(|_| true)); // the question: code_trust
     serve(keys);
     caps("{}");
     reset();

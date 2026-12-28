@@ -116,8 +116,15 @@ use of the name in the current function.
 
 ## Setting up a language server
 
-Install the server for your language; LookinFiles starts it when you open
-a file of that language. To change the command, or to turn a server off,
+Install the server for your language. The first time you open a file of that
+language in a project, a bar above the text asks whether to start the server:
+it can run programs of the project (build scripts, macros, plugins), so say
+**Start** only for a project you trust. With **Do Not Start**, or until you
+answer, ctags and the built-in index serve the project. The answer is
+remembered for this folder; to change it, run **Language Server of This
+Project…** from the command palette.
+
+To change the command, or to turn a server off,
 write `~/.config/lookinfiles/lsp.ini`:
 
 ```ini

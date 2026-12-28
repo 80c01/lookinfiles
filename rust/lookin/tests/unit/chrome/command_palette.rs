@@ -232,7 +232,7 @@ fn listed_case() {
     // A tab in Notepad mode: all of them, with their keys
     set_tab(true, EditorMode::Notepad);
     show();
-    assert_eq!(n_listed(), 55);
+    assert_eq!(n_listed(), 56);
     assert_eq!(listed(0), "Format Document");
     let (_markup, keys) = first_row();
     assert_eq!(keys, "Shift+Alt+F");
@@ -270,7 +270,7 @@ fn query_case() {
     assert!(key(gdk::GDK_KEY_Return, 0));
     assert!(palette().is_some());
     query("");
-    assert_eq!(n_listed(), 55);
+    assert_eq!(n_listed(), 56);
     close_palette();
 }
 
@@ -297,7 +297,7 @@ fn keys() {
     for _ in 0..7 {
         key(gdk::GDK_KEY_KP_Page_Down, 0);
     }
-    assert_eq!(selected(), 54);
+    assert_eq!(selected(), 55);
     // Letters go to the entry; Ctrl+Q is left to the window
     assert!(!key(gdk::GDK_KEY_a, 0));
     assert!(!key(gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));

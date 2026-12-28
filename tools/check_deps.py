@@ -302,6 +302,7 @@ RULES = {
     "code_lint": "file_types,lsp_protocol,preview_doc,json_view,toml_view,yaml_view,xml_view",
     "lsp_client": "lsp_protocol,json_view",
     "lsp_config": "code_symbol",
+    "lsp_trust": "app_paths",
     "layout_store": "app_paths,tab_tree,i18n,split_ratio",
     "layout_history_stack": "layout_store,tab_tree",
     "text_style": "app_types,file_types,app_paths,palette,theme",

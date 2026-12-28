@@ -74,10 +74,12 @@ pub enum AppEvent {
     /// A lookinfiles:welcome link of the user guide was followed: open the
     /// Welcome tab (which itself opens the guide)
     ShowWelcome,
+    /// The language server of a project waits for the user's answer (lsp_trust)
+    ServerTrustNeeded,
 }
 
 impl AppEvent {
-    pub const ALL: [AppEvent; 23] = [
+    pub const ALL: [AppEvent; 24] = [
         AppEvent::ChromeChanged,
         AppEvent::StatusChanged,
         AppEvent::DiagnosticsChanged,
@@ -101,6 +103,7 @@ impl AppEvent {
         AppEvent::Quit,
         AppEvent::LatexSaved,
         AppEvent::ShowWelcome,
+        AppEvent::ServerTrustNeeded,
     ];
 }
 

@@ -100,6 +100,7 @@ pub mod code {
     pub mod code_symbol;
     pub mod code_symbols;
     pub mod code_tags;
+    pub mod code_trust;
     pub mod code_workspace_symbols;
     pub mod fold_ranges;
     pub mod jump_list;
@@ -111,6 +112,7 @@ pub mod code {
     pub mod lsp_highlight;
     pub mod lsp_protocol;
     pub mod lsp_selection;
+    pub mod lsp_trust;
     pub mod selection_ranges;
 }
 

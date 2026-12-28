@@ -5,7 +5,8 @@
 //! byte indexes with the line's text (its open tab, else the file); the
 //! diagnostics it publishes stored (code_diag), the edits it asks for
 //! applied (code_edits); the built-in checker (code_lint) on files with no
-//! server; the status bar's server label.
+//! server; the status bar's server label. A server starts only in a project
+//! the user agreed to (lsp_trust; the question: code_trust).
 
 use crate::code::code_diag::{
     code_diag_apply_buffer, code_diag_count, code_diag_file, code_diag_forget, code_diag_known, code_diag_store,
@@ -29,6 +30,7 @@ use crate::code::lsp_protocol::{
     lsp_parse_workspace_edit, LspCapabilities, LspCompletionList, LspDiagnostic, LspLocation, LspMessage, LspSignature,
     LspSymbol, LspTextEdit, LspWorkspaceEdit,
 };
+use crate::code::lsp_trust::LspTrust;
 use crate::core::app_events::emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::Tab;
@@ -39,7 +41,7 @@ use crate::core::view_modes::EditorMode;
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
 use crate::git::git_state::git_state_in;
-use crate::glib::canonicalize_filename;
+use crate::glib::{canonicalize_filename, printf_s};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -284,6 +286,51 @@ fn start_remote(
     LspClient::new_mapped(&words, Some(root), Some((&mount, &there)), Some(on_state)).ok()
 }
 
+/// The user's answers about the servers of the projects
+pub fn code_intel_trust(app: App) -> Rc<RefCell<LspTrust>> {
+    app.ext.get_or_init()
+}
+
+/// Whether the server of the project at root may start; asked for when the
+/// user did not say
+fn trusted(app: App, root: &[u8]) -> bool {
+    if let Some(f) = crate::test_hooks::LSP_TRUSTED.get() {
+        return f(root);
+    }
+    let answer = code_intel_trust(app).borrow().get(root);
+    if answer.is_none() {
+        emit(app, AppEvent::ServerTrustNeeded);
+    }
+    answer == Some(true)
+}
+
+/// The folder of tab's project, None when no server is there for the file
+pub fn code_intel_project(app: App, tab: &Tab) -> Option<Vec<u8>> {
+    tab.path()?;
+    server_key(&*intel(app, true)?, tab).map(|k| k.root)
+}
+
+/// Start the server of tab (once the user agreed) and send it the tab
+pub fn code_intel_start(app: App, tab: &Tab) {
+    if let Some(s) = usable_server(app, tab, IntelState::Start) {
+        sync_documents(app, &s, tab);
+    }
+}
+
+/// Stop the servers of the project at root, their diagnostics forgotten
+pub fn code_intel_stop_project(app: App, root: &[u8]) {
+    let Some(ci) = intel(app, false) else { return };
+    let of_root = |key: &[u8]| key.strip_prefix(root).is_some_and(|rest| rest.starts_with(b"\n"));
+    let keys: Vec<Vec<u8>> = ci.borrow().servers.keys().filter(|k| of_root(k)).cloned().collect();
+    for key in keys {
+        let gone = ci.borrow_mut().servers.remove(&key); // dropped out of the borrow
+        for path in gone.and_then(|s| s.client).map(|c| c.documents()).unwrap_or_default() {
+            code_diag_forget(app, &path);
+        }
+    }
+    emit(app, AppEvent::StatusChanged);
+}
+
 /// The server of a tab, started when needed (start); None when none runs
 fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
     let ci = intel(app, true)?;
@@ -313,6 +360,10 @@ fn server_for(app: App, tab: &Tab, start: bool) -> Option<LspClient> {
     drop(gone);
     let known = ci.borrow().servers.contains_key(&key);
     if !known && start {
+        // A server can run programs of the project: only once the user agreed
+        if !trusted(app, &root) {
+            return None;
+        }
         let remote_root = vfs_is_remote(&root);
         if vfs_is_remote(&tab.path().unwrap_or_default()) && !remote_root {
             remote_trace(|| "lsp: the project of a remote file is not on its machine".into());
@@ -965,18 +1016,7 @@ pub fn code_intel_server_status(app: App, tab: &Tab) -> (Option<Vec<u8>>, u32, u
     let Some(name) = key.and_then(|k| ci.borrow().servers.get(&k.key).map(|s| s.name.clone())) else {
         return (None, 0, 0);
     };
-    let format = tr("%s (not running)");
-    let format = format.as_bytes();
-    let mut label = Vec::new();
-    match format.windows(2).position(|w| w == b"%s") {
-        Some(at) => {
-            label.extend_from_slice(&format[..at]);
-            label.extend_from_slice(&name);
-            label.extend_from_slice(&format[at + 2..]);
-        }
-        None => label.extend_from_slice(format),
-    }
-    (Some(label), 0, 0)
+    (Some(printf_s(&tr("%s (not running)"), &name)), 0, 0)
 }
 
 /// The status bar's label of tab's server: its name and the errors and

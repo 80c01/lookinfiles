@@ -200,7 +200,9 @@ machine est lancé par ssh dans un shell de connexion, pour que les
 programmes de `~/.local/bin` et autres soient trouvés. Les chemins de ce
 qui lui est dit et de ce qu’il répond sont écrits comme la machine les
 connaît. Rien n’est installé sur la machine : un langage sans serveur
-là-bas n’a simplement pas de diagnostics.
+là-bas n’a simplement pas de diagnostics. Comme pour un projet local, le
+serveur démarre une fois que vous l’avez accepté
+([navigation dans le code](code-navigation.md#configurer-un-serveur-de-langage)).
 
 ## Deep Search
 

@@ -14,6 +14,7 @@ Settings and data are kept in `~/.config/lookinfiles/`
 | `session.ini` | The workspaces of the last session (folders, expanded folders, selection, sort, explorer view (files, bookmarks, notes, remote), open files and notes (text and Canvas), browser, Video and Jupyter tabs, and their notebooks and splits, panels and split sizes, terminal panes), reopened by a launch without argument |
 | `recent.ini` | Recent folders and files (`Alt+R`, and first in `Ctrl+P` when nothing is typed) |
 | `lsp.ini` | Language server commands for code navigation (optional, see below) |
+| `trust.ini` | The projects whose language server may start (`language_server=true`) or not (`false`): a group per project folder; delete a group to be asked again |
 | `tasks.ini` | The task chosen last in each project (`Shift+F7`), run by `F7`: a group per project folder |
 | `debug.ini` | The debug configuration of each project (program, arguments, folder, environment, Python...; see [debugger.md](debugger.md#configuration)): a group per project folder |
 | `jupyter.ini` | The Python chosen for the notebooks of a folder and of its subfolders (**Python Interpreter…** of a notebook's kernel menu): a group per folder, `python=<path>` |
@@ -97,7 +98,7 @@ auto-terminal-place=below # Auto puts the terminal below (beside: on the right; 
 ## Language servers
 
 Code navigation starts a language server when one is installed for the
-file's language: `clangd` (C, C++, Objective-C), `pylsp` /
+file's language and you agreed to it for the project (`trust.ini`): `clangd` (C, C++, Objective-C), `pylsp` /
 `pyright-langserver` / `jedi-language-server` (Python), `gopls`,
 `rust-analyzer`, `typescript-language-server`, `bash-language-server`,
 `lua-language-server`, `solargraph`, `jdtls`, `csharp-ls`, `intelephense`,

@@ -88,6 +88,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The language server of a project starts only once you agreed to it, in a bar
+  above the text: a server can run programs of the project. The answer is
+  remembered for the folder; **Language Server of This Project…** in the command
+  palette changes it.
 - The tagbar of the editor (`Ctrl+K Ctrl+O`, `:TagbarToggle`,
   `M-x imenu-list`) shows or hides in the current tab only, so split editors
   each keep their own, and is not saved: new tabs follow Preferences →
