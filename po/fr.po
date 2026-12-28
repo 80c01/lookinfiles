@@ -15644,6 +15644,35 @@ msgid_plural "%s stripes"
 msgstr[0] "%s bande"
 msgstr[1] "%s bandes"
 
+msgctxt "file kind"
+msgid "Windows Drawing"
+msgstr "Dessin Windows"
+
+msgctxt "file kind"
+msgid "Graphviz Diagram"
+msgstr "Diagramme Graphviz"
+
+msgid "Graphviz diagrams"
+msgstr "Diagrammes Graphviz"
+
+msgid "DjVu preview"
+msgstr "Aperçu DjVu"
+
+msgid "Rich Text document"
+msgstr "Document RTF"
+
+msgid "Charts"
+msgstr "Graphiques"
+
+msgid "Windows drawing"
+msgstr "Dessin Windows"
+
+msgid "Nothing in this drawing can be shown."
+msgstr "Rien dans ce dessin ne peut être affiché."
+
+msgid "Graphviz diagram"
+msgstr "Diagramme Graphviz"
+
 #~ msgid "Applied as you choose it"
 #~ msgstr "Appliqué dès que vous le choisissez"
 

@@ -92,3 +92,12 @@ Tested on small generated files (`tests/fixtures/preview`) only:
 - [ ] A large `.parquet`, `.arrow`, `.orc` or `.avro` of a real tool (Spark, pandas):
       it opens at once, the first rows are right.
 - [ ] A NetCDF 4 file and a MATLAB 7.3 `.mat`: the tree, the attributes.
+- [ ] A Word, a PowerPoint and an Excel document of Office with charts, compared
+      with Office: colours, axes, legend; a chart sheet, a 3D chart.
+- [ ] An `.emf` and a `.wmf` of Office or of a CAD program, alone and inside a
+      `.docx`, a `.pptx` and an `.rtf`; `+` / `-`.
+- [ ] A scanned book (`.djvu`) with a text layer: pages, `m` for the text, and
+      the message without DjVuLibre.
+- [ ] A `.gv` file and a Markdown with `dot` blocks, with and without Graphviz;
+      `+` / `-` and `m` on the file.
+- [ ] An `.rtf` of Word and one of WordPad or TextEdit: pages, lists, tables, `m`.
