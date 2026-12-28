@@ -124,7 +124,9 @@ rm debian
 
 ## 5. AppImage
 
-The AppImage is bundled using `linuxdeploy` and `linuxdeploy-plugin-gtk`.
+The AppImage is bundled using `linuxdeploy` and `linuxdeploy-plugin-gtk`, in
+fixed versions checked by their SHA-256 (at the top of the downloads in
+`build_appimage.sh`: change both to update one).
 
 ### Building locally:
 ```bash
