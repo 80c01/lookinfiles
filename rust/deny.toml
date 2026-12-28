@@ -18,6 +18,10 @@ ignore = [
     "RUSTSEC-2026-0183",
     "RUSTSEC-2026-0184",
     "RUSTSEC-2026-0706",
+    # Yanked on 2026-12-27: safe code could misuse a FieldOffset. gtk4 uses it
+    # for the composite templates only, and the program has none. The fixed
+    # 0.3.8 needs Rust 1.87
+    { crate = "field-offset@0.3.6", reason = "composite templates of gtk4 only, not used" },
 ]
 
 [licenses]
