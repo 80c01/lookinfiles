@@ -165,6 +165,7 @@ static PACKAGES: &[Packages] = &[
         N,
     ),
     pk("dvips", s("texlive-binaries"), s("texlive-dvips"), s("texlive-basic"), s("texlive-dvips"), s("texlive"), N, N),
+    pk("ddjvu", s("djvulibre-bin"), s("djvulibre"), s("djvulibre"), s("djvulibre"), s("djvulibre"), s("djvulibre"), N),
     pk("ssh", s("openssh-client"), s("openssh-clients"), s("openssh"), s("openssh-clients"), s("openssh-client"), N, N),
     pk("python", s("python3"), s("python3"), s("python"), s("python3"), s("python3"), s("python"), N),
     pk(
@@ -312,6 +313,7 @@ static CHECKS: &[Check] = &[
     ck("latex", DiagSection::Programs, N_("LaTeX builds"), &["latexmk", "tectonic", "pdflatex"], Places::LOCAL, None),
     ck("gs", DiagSection::Programs, N_("PostScript and EPS preview"), &["gs"], Places::LOCAL, None),
     ck("dvips", DiagSection::Programs, N_("DVI preview"), &["dvips"], Places::LOCAL, None),
+    ck("ddjvu", DiagSection::Programs, N_("DjVu preview"), &["ddjvu"], Places::LOCAL, None),
     ck("ssh", DiagSection::Programs, N_("Remote machines"), &["ssh"], Places::LOCAL, None),
     ck("python", DiagSection::Programs, N_("Python for Jupyter notebooks"), &["python3", "python"], Places::BOTH, None),
     ck(

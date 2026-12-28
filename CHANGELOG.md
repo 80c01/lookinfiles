@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Scanned books (`.djvu`) are shown as PDF files are, when DjVuLibre is
+  installed.
 - Charts of Word, PowerPoint and Excel documents are drawn: bars, lines, areas,
   pies, rings and points.
 - Windows drawings (`.emf`, `.wmf`) are shown, also inside Word, PowerPoint,

@@ -6,13 +6,15 @@
 //! Poppler has no crate here: its few calls stay behind the small safe
 //! types `Session` (a document) and `Page`.
 
-use crate::core::file_types::{head_is_dvi, head_is_postscript, is_dvi_file, is_postscript_file};
+use crate::core::file_types::{
+    head_is_djvu, head_is_dvi, head_is_postscript, is_djvu_file, is_dvi_file, is_postscript_file,
+};
 use crate::gettext::tr;
 use crate::glib::{make_valid, printf_strs, take, FALSE};
 use crate::gtk_glue::set_data_full;
 use crate::preview::pdf_text::{PageText, Rect};
-use crate::preview::ps_convert::ps_convert_to_pdf;
 use crate::preview::ps_convert::PsSource;
+use crate::preview::ps_convert::{djvu_page_texts, ps_convert_to_pdf};
 use gtk4::cairo;
 use gtk4::gdk;
 use gtk4::gio;
@@ -309,8 +311,8 @@ pub(crate) struct Task {
     pub(crate) max_w: i32,
     pub(crate) page_count: i32, // pages rendered by this task, from the first_page
     pub(crate) first_page: i32,
-    pub(crate) converted: bool, // PostScript or DVI shown through a PDF conversion
-    pub(crate) is_dvi: bool,
+    pub(crate) converted: bool, // PostScript, DVI or DjVu shown through a PDF conversion
+    pub(crate) ps_source: Option<PsSource>,
     pub(crate) session: Option<Session>, // the open document, for the jobs that follow
     pub(crate) whole: bool,              // Load Whole File: all the text (text mode)
 
@@ -367,7 +369,7 @@ impl Task {
         self.session = Some(doc);
     }
 
-    /// Open the document (PostScript and DVI: their PDF conversion) into
+    /// Open the document (PostScript, DVI and DjVu: their PDF conversion) into
     /// self.session; false when the task got its result (error, cancelled,
     /// the PostScript source in text mode)
     fn open_document(&mut self, cancel: &gio::Cancellable) -> bool {
@@ -376,12 +378,20 @@ impl Task {
 
         let open_path = if let Some(ps_source) = sniff_ps_source(&self.full, &self.name) {
             self.converted = true;
-            self.is_dvi = ps_source == PsSource::Dvi;
+            self.ps_source = Some(ps_source);
             if self.render_raw && ps_source == PsSource::Postscript {
                 // Text mode: the PostScript source itself
                 self.page_texts = Some(vec![read_source_head(&self.full).unwrap_or_default()]);
                 self.total_pages = 1;
                 return false;
+            }
+            if self.render_raw && ps_source == PsSource::Djvu {
+                // The PDF has the pictures of the pages only
+                if let Some(texts) = djvu_page_texts(&self.full, MAX_RENDER_PAGES, cancel) {
+                    self.total_pages = texts.len() as i32;
+                    self.page_texts = Some(texts);
+                    return false;
+                }
             }
             match ps_convert_to_pdf(&self.full, ps_source, MAX_RENDER_PAGES, Some(cancel)) {
                 Ok(pdf) => pdf,
@@ -530,7 +540,7 @@ fn read_head(full: &[u8], max: usize) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// PostScript or DVI (from the content, then the name): None for a real PDF
+/// PostScript, DVI or DjVu (from the content, then the name): None for a real PDF
 fn sniff_ps_source(full: &[u8], name: &[u8]) -> Option<PsSource> {
     let head = read_head(full, 16).unwrap_or_default();
     let len = head.len();
@@ -542,6 +552,9 @@ fn sniff_ps_source(full: &[u8], name: &[u8]) -> Option<PsSource> {
     }
     if head_is_postscript(&head) || (len == 0 && is_postscript_file(name)) {
         return Some(PsSource::Postscript);
+    }
+    if head_is_djvu(&head) || (len == 0 && is_djvu_file(name)) {
+        return Some(PsSource::Djvu);
     }
     None
 }

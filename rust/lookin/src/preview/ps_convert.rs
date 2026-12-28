@@ -1,4 +1,4 @@
-//! PostScript and DVI files previewed as PDF (preview/ps_convert.rs)
+//! PostScript, DVI and DjVu files previewed as PDF (preview/ps_convert.rs)
 
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,7 @@ use gtk4::gio;
 pub enum PsSource {
     Postscript,
     Dvi,
+    Djvu,
 }
 
 const CACHE_KEEP: usize = 16;
@@ -40,6 +41,16 @@ pub fn dvips_args(dvips: &[u8], input: &[u8], output: &[u8], last_page: i32) -> 
     argv
 }
 
+/// The arguments of ddjvu
+pub fn ddjvu_args(ddjvu: &[u8], input: &[u8], output: &[u8], last_page: i32) -> Vec<Vec<u8>> {
+    let mut argv: Vec<Vec<u8>> = [ddjvu, b"-format=pdf", b"-quality=85"].iter().map(|a| a.to_vec()).collect();
+    if last_page > 0 {
+        argv.push(format!("-page=1-{last_page}").into_bytes());
+    }
+    argv.extend([input.to_vec(), output.to_vec()]);
+    argv
+}
+
 /// The path of a program in PATH
 fn find_program(name: &str) -> Option<Vec<u8>> {
     ::glib::find_program_in_path(name).map(|p| glib::path_bytes(&p).into_owned())
@@ -47,7 +58,17 @@ fn find_program(name: &str) -> Option<Vec<u8>> {
 
 impl PsSource {
     pub fn can_convert(self) -> bool {
-        find_program("gs").is_some() && (self != PsSource::Dvi || find_program("dvips").is_some())
+        self.missing_program().is_none()
+    }
+
+    /// The program of the conversion that is not installed
+    fn missing_program(self) -> Option<&'static str> {
+        let needed: &[(&str, &str)] = match self {
+            PsSource::Postscript => &[("gs", "ghostscript (gs)")],
+            PsSource::Dvi => &[("gs", "ghostscript (gs)"), ("dvips", "dvips")],
+            PsSource::Djvu => &[("ddjvu", "djvulibre (ddjvu)")],
+        };
+        needed.iter().find(|(program, _)| find_program(program).is_none()).map(|(_, name)| *name)
     }
 }
 
@@ -165,7 +186,28 @@ fn touch(path: &[u8]) {
     }
 }
 
-/// The PDF conversion of the PostScript or DVI file at path (its first
+/// The text of the first last_page pages of a DjVu file; None when it has
+/// none, or without djvutxt
+pub fn djvu_page_texts(path: &[u8], last_page: i32, cancel: &gio::Cancellable) -> Option<Vec<Vec<u8>>> {
+    let abs = glib::canonicalize_filename(path, None);
+    let argv = [find_program("djvutxt")?, format!("-page=1-{last_page}").into_bytes(), abs];
+    let args: Vec<std::ffi::OsString> = argv.iter().map(|a| glib::path_from_bytes(a).into_os_string()).collect();
+    let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+    let flags = gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    let process = gio::Subprocess::newv(&args, flags).ok()?;
+    let Ok((Some(out), _)) = process.communicate(None, Some(cancel)) else {
+        process.force_exit();
+        return None;
+    };
+    // A form feed ends each page
+    let mut pages: Vec<Vec<u8>> = out.split(|&c| c == 0x0c).map(glib::make_valid).collect();
+    if pages.last().is_some_and(|p| glib::strip(p).is_empty()) {
+        pages.pop();
+    }
+    pages.iter().any(|p| !glib::strip(p).is_empty()).then_some(pages)
+}
+
+/// The PDF conversion of the PostScript, DVI or DjVu file at path (its first
 /// last_page pages, all when 0), cached: the path of the PDF
 pub fn ps_convert_to_pdf(
     path: &[u8],
@@ -176,15 +218,15 @@ pub fn ps_convert_to_pdf(
     let Some((size, mtime)) = stat(path) else {
         return Err(failed(gio::IOErrorEnum::NotFound, glib::printf_s(&tr("cannot read %s"), path)));
     };
-    let gs = find_program("gs");
-    let dvips = if source == PsSource::Dvi { find_program("dvips") } else { None };
-    let (Some(gs), true) = (gs.clone(), source != PsSource::Dvi || dvips.is_some()) else {
-        let missing: &[u8] = if gs.is_none() { b"ghostscript (gs)" } else { b"dvips" };
+    if let Some(missing) = source.missing_program() {
         return Err(failed(
             gio::IOErrorEnum::NotFound,
-            glib::printf_s(&tr("%s is not installed (the Diagnostics tab of the + menu gives the command)"), missing),
+            glib::printf_s(
+                &tr("%s is not installed (the Diagnostics tab of the + menu gives the command)"),
+                missing.as_bytes(),
+            ),
         ));
-    };
+    }
 
     let dir = cache_dir();
     let key = [path, format!("|{size}|{mtime}|{last_page}").as_bytes()].concat();
@@ -208,12 +250,16 @@ pub fn ps_convert_to_pdf(
     if source == PsSource::Dvi {
         let ps = [&out[..], b".ps"].concat();
         let _ = std::fs::remove_file(glib::path_from_bytes(&ps)); // a leftover must not pass for this run's output
-        let argv = dvips_args(dvips.as_deref().unwrap_or_default(), &abs, &ps, last_page);
+        let argv = dvips_args(&find_program("dvips").unwrap_or_default(), &abs, &ps, last_page);
         result = run_tool(&argv, &dir_of_input, Some(&ps), cancel);
         gs_input = ps.clone();
         ps_path = Some(ps);
     }
-    if result.is_ok() {
+    if source == PsSource::Djvu {
+        let ddjvu = find_program("ddjvu").unwrap_or_default();
+        result = run_tool(&ddjvu_args(&ddjvu, &abs, &part, last_page), &dir_of_input, None, cancel);
+    } else if result.is_ok() {
+        let gs = find_program("gs").unwrap_or_default();
         let lower = abs.to_ascii_lowercase();
         let eps = lower.ends_with(b".eps") || lower.ends_with(b".epsf") || lower.ends_with(b".epsi");
         let argv = gs_args(&gs, &gs_input, &part, eps, if source == PsSource::Dvi { 0 } else { last_page });

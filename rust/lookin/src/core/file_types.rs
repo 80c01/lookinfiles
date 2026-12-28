@@ -239,6 +239,9 @@ fn is_postscript(n: Option<&[u8]>) -> bool {
 fn is_dvi(n: Option<&[u8]>) -> bool {
     ext_in(n, &["dvi"])
 }
+fn is_djvu(n: Option<&[u8]>) -> bool {
+    ext_in(n, &["djvu", "djv"])
+}
 fn is_word(n: Option<&[u8]>) -> bool {
     ext_in(n, WORD_EXTS)
 }
@@ -267,6 +270,7 @@ name_test! {
     is_pdf_file => is_pdf,
     is_postscript_file => is_postscript,
     is_dvi_file => is_dvi,
+    is_djvu_file => is_djvu,
     is_word_document_file => is_word,
     is_video_file => is_video,
     is_audio_file => is_audio,
@@ -282,6 +286,7 @@ pub fn is_renderable_file(name: &[u8]) -> bool {
         || is_pdf(n)
         || is_postscript(n)
         || is_dvi(n)
+        || is_djvu(n)
         || is_video(n)
         || is_audio(n)
         || is_word(n)
@@ -529,6 +534,10 @@ fn head_is_dvi_of(name: Option<&[u8]>, head: &[u8]) -> bool {
     head.len() >= 2 && head[0] == 0xF7 && head[1] == 0x02 && is_dvi(name)
 }
 
+pub fn head_is_djvu(head: &[u8]) -> bool {
+    head.starts_with(b"AT&TFORM")
+}
+
 pub fn head_is_dvi(name: &[u8], head: &[u8]) -> bool {
     head_is_dvi_of(Some(name), head)
 }
@@ -563,7 +572,7 @@ fn kind_from_name(n: Option<&[u8]>) -> FileKind {
     if is_image(n) {
         return FileKind::Image;
     }
-    if is_pdf(n) || is_postscript(n) || is_dvi(n) {
+    if is_pdf(n) || is_postscript(n) || is_dvi(n) || is_djvu(n) {
         return FileKind::Pdf;
     }
     if is_video(n) {

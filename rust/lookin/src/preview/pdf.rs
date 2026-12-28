@@ -34,6 +34,7 @@ mod with_poppler {
     use crate::preview::pdf_select::{copy_selection, select_attach};
     use crate::preview::pdf_worker::{page_scale, Mark, Task, MAX_RENDER_PAGES, PREVIEW_BYTES};
     use crate::preview::preview_full::FullUnit;
+    use crate::preview::ps_convert::PsSource;
     use crate::search::search::search_forget_viewer_match;
     use crate::theme::fonts::{FONT_SCALE_SMALL, FONT_SCALE_TITLE};
     use crate::theme::icons::text_insert_file_icon_at;
@@ -329,10 +330,10 @@ mod with_poppler {
             tr("  [rendered pages, press m for text]")
         };
         let type_text: Vec<u8> = if task.converted {
-            if task.is_dvi {
-                b"DVI".to_vec()
-            } else {
-                b"PostScript".to_vec()
+            match task.ps_source {
+                Some(PsSource::Dvi) => b"DVI".to_vec(),
+                Some(PsSource::Djvu) => b"DjVu".to_vec(),
+                _ => b"PostScript".to_vec(),
             }
         } else {
             // poppler's version string already starts with "PDF-"

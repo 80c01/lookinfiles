@@ -40,8 +40,8 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     if h(0, b"\x7FELF") {
         return FileKind::Executable;
     }
-    if h(0, b"%PDF-") || head_is_ps(head) || head_is_dvi_of(name, head) {
-        return FileKind::Pdf; // PostScript and DVI are converted to PDF
+    if h(0, b"%PDF-") || head_is_ps(head) || head_is_dvi_of(name, head) || head_is_djvu(head) {
+        return FileKind::Pdf; // PostScript, DVI and DjVu are converted to PDF
     }
     // Weights of a model: GGUF, or the length of a JSON header, then it
     if h(0, b"GGUF") || (by_name == FileKind::Model && h(8, b"{")) {

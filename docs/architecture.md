@@ -579,7 +579,7 @@ Layers, from bottom to top
     simple HTML: text styles, tables, pictures, `\info`);
   - media: `exif` (photo details of JPEG, TIFF, PNG, WebP), `media_tags`
     (ID3, FLAC / Vorbis comments, MP4 atoms, WAVE, headers only);
-  - `ps_convert` — PostScript, EPS and DVI shown as PDF: the first pages
+  - `ps_convert` — PostScript, EPS, DVI and DjVu shown as PDF: the first pages
     converted by Ghostscript (`-dSAFER`) and dvips (`-R2`), both optional,
     into the user cache directory.
 - `preview_formats` — registry of structured previews, one builder per
