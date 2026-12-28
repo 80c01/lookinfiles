@@ -6,12 +6,17 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# The jobs only read the repository, unless one says otherwise. The actions are
+# pinned to a commit, which Dependabot moves
+permissions:
+  contents: read
+
 jobs:
   debian:
     name: Debian / Ubuntu (.deb)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -43,7 +48,7 @@ jobs:
             ! grep "not found" /tmp/libraries'
 
       - name: Upload Debian package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: debian-package
           path: |
@@ -59,7 +64,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed base-devel git rust gtk4 vte4 gtksourceview5 poppler-glib sqlite webkitgtk-6.0 libarchive zstd libwebp
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -85,7 +90,7 @@ jobs:
           cp packaging/arch/*.pkg.tar.zst artifacts/
 
       - name: Upload Arch package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch-package
           path: artifacts/*.pkg.tar.zst
@@ -101,7 +106,7 @@ jobs:
             gtk4-devel vte291-gtk4-devel gtksourceview5-devel poppler-glib-devel sqlite-devel \
             webkitgtk6.0-devel libarchive-devel libzstd-devel libwebp-devel gstreamer1-plugins-base-devel git
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -118,7 +123,7 @@ jobs:
           cp ~/rpmbuild/RPMS/*/*.rpm ~/rpmbuild/SRPMS/*.rpm artifacts/
 
       - name: Upload Fedora packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fedora-packages
           path: artifacts/*.rpm
@@ -127,7 +132,7 @@ jobs:
     name: AppImage
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -150,7 +155,7 @@ jobs:
           test -f build/AppDir/usr/share/gtksourceview-5/language-specs/python3.lang
 
       - name: Upload AppImage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appimage
           path: |
@@ -161,12 +166,12 @@ jobs:
     name: Windows (.zip, .exe)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: UCRT64
           update: true
@@ -208,7 +213,7 @@ jobs:
           unzip -l artifacts/lookinfiles-*-windows-x86_64.zip | grep 'libssh.*\.dll'
 
       - name: Upload Windows packages
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-package
           path: |
@@ -225,13 +230,13 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: all-artifacts
           merge-multiple: true
 
       - name: Publish Release with assets
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           name: ${{ github.ref_name }}
           files: all-artifacts/*
