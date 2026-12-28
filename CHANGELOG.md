@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Debian, RPM, Python and Android packages show their name, version, summary,
+  dependencies and permissions above the list of their files.
 - Recordings of a browser's network (`.har`) are previewed as a table of the
   requests, sorted and filtered; `m` shows the tree of the file.
 - Photoshop (`.psd`, `.psb`), Krita (`.kra`) and OpenRaster (`.ora`) pictures

@@ -134,6 +134,8 @@ format.
 - Recordings of a browser's network (`.har`) as a table: method, status, type,
   bytes, time, address; it sorts and filters like the CSV one. `m` shows the
   JSON tree.
+- Packages (Debian, RPM, Python wheels, Android): name, version, summary,
+  license, dependencies or permissions, above the list of their files.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -337,6 +339,7 @@ every common format to L3 and never leave one below L1.
 | reStructuredText `.rst`, AsciiDoc `.adoc`: rendered as Markdown; included files named, not read | L3 | `light_markup`, `rst`, `asciidoc` |
 | Photoshop `.psd`, Krita `.kra`, OpenRaster `.ora`: flattened picture, layers; iWork: the preview saved in it | L2 | `layered`, `picture_pixels` |
 | Network recordings `.har`: requests sorted and filtered as a spreadsheet | L3 | `har_view`, `table_order` |
+| Packages `.deb`, `.rpm`, `.whl`, `.apk`: name, version, dependencies, permissions, then the files | L3 | `package_info`, `archive_listing` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

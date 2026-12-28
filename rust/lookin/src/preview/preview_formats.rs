@@ -11,7 +11,9 @@ use crate::formats::archive_listing::{
     archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, EntryKind,
 };
 use crate::formats::table_order::matches_text;
-use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
+use crate::formats::{
+    card_view, csv, diff_view, hex_dump, json_view, log_view, package_info, toml_view, xml_view, yaml_view,
+};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
@@ -512,6 +514,12 @@ pub(crate) fn build_archive(input: &Input, cancellable: Option<&gio::Cancellable
         *first = first.to_ascii_uppercase();
     }
     doc.title(input.name, Some(&subtitle));
+    // A package says what it is above its files
+    let names = listing.as_ref().map(|l| l.entries.iter().map(|e| e.path.as_slice()).collect::<Vec<_>>());
+    let names = names.unwrap_or_default();
+    if let Some(info) = package_info::package_info(input.path_bytes(), input.head, &names, cancellable) {
+        package_info::package_info_append(&mut doc, &info);
+    }
     let Ok(l) = listing else {
         doc.note(tr("Listing the content of this format is not supported yet.").as_bytes());
         drop(doc);

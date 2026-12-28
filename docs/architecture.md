@@ -551,6 +551,7 @@ Layers, from bottom to top
     `geo_track` (GPX, KML and GeoJSON tracks and their figures; drawn by
     `track_view`),
     `har_view` (the requests of a `.har` recording as a table),
+    `package_info` (what a `.deb`, `.rpm`, `.whl` or `.apk` says of itself),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows
