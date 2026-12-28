@@ -83,3 +83,9 @@ Tested on small generated files (`tests/fixtures/preview`) only:
       Earth: `+` / `-`, `m` for the tree, in a light and a dark theme.
 - [ ] A large `.gguf` or `.safetensors` file, from a remote machine too.
 - [ ] A bibliography of some hundred references: sort by a column, filter.
+- [ ] A `.psd` of Photoshop (RGB and CMYK), a `.kra`, a `.ora`, and a `.pages`,
+      `.numbers` and `.key` of a Mac: the picture and the layers.
+- [ ] A `.har` saved by Firefox and by Chrome: sort by time, filter, `m`.
+- [ ] A `.rpm`, `.whl` and `.apk` as published: name, version, dependencies.
+- [ ] A `.fb2` in Russian, a `.mobi` and a `.azw3` with pictures (some are packed
+      with Huffman codes), one protected by DRM.

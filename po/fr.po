@@ -15421,6 +15421,118 @@ msgid_plural "%s subtitles"
 msgstr[0] "%s sous-titre"
 msgstr[1] "%s sous-titres"
 
+msgctxt "file kind"
+msgid "E-book"
+msgstr "Livre numérique"
+
+msgctxt "file kind"
+msgid "Layered Image"
+msgstr "Image à calques"
+
+msgctxt "file kind"
+msgid "HTTP Archive"
+msgstr "Archive HTTP"
+
+msgid "no request found"
+msgstr "aucune requête trouvée"
+
+msgid "Method"
+msgstr "Méthode"
+
+msgid "Bytes"
+msgstr "Octets"
+
+msgid "Time (ms)"
+msgstr "Temps (ms)"
+
+msgid "Package"
+msgstr "Paquet"
+
+msgid "Summary"
+msgstr "Résumé"
+
+msgid "Maintainer"
+msgstr "Responsable"
+
+msgid "Website"
+msgstr "Site web"
+
+msgid "Installed size"
+msgstr "Taille installée"
+
+msgid "Depends on"
+msgstr "Dépend de"
+
+msgid "Permissions"
+msgstr "Autorisations"
+
+msgid "Not a FictionBook e-book"
+msgstr "Ce n’est pas un livre FictionBook"
+
+msgid "Bitmap"
+msgstr "Noir et blanc"
+
+msgid "Greyscale"
+msgstr "Niveaux de gris"
+
+msgid "Indexed colours"
+msgstr "Couleurs indexées"
+
+msgid "RGB"
+msgstr "RVB"
+
+msgid "CMYK"
+msgstr "CMJN"
+
+msgid "Lab"
+msgstr "Lab"
+
+msgid "Multichannel"
+msgstr "Multicouche"
+
+msgid "Not a Photoshop picture, or a damaged one"
+msgstr "Ce n’est pas une image Photoshop, ou elle est endommagée"
+
+msgid "hidden"
+msgstr "masqué"
+
+msgid "The program saved no flattened picture that can be shown."
+msgstr "Le programme n’a enregistré aucune image aplatie qui puisse être affichée."
+
+msgid "Dimensions"
+msgstr "Dimensions"
+
+#, c-format
+msgid "%u bits per channel"
+msgstr "%u bits par couche"
+
+msgid "Colours"
+msgstr "Couleurs"
+
+msgid "Not a Kindle e-book, or a damaged one"
+msgstr "Ce n’est pas un livre Kindle, ou il est endommagé"
+
+msgid "This book is protected (DRM): its text cannot be shown."
+msgstr "Ce livre est protégé (DRM) : son texte ne peut pas être affiché."
+
+msgid "iWork document"
+msgstr "Document iWork"
+
+msgid "Layered image"
+msgstr "Image à calques"
+
+#, c-format
+msgid "Network recording · %s request"
+msgid_plural "Network recording · %s requests"
+msgstr[0] "Enregistrement réseau · %s requête"
+msgstr[1] "Enregistrement réseau · %s requêtes"
+
+#, c-format
+msgid "%s failed"
+msgid_plural "%s failed"
+msgstr[0] "%s en échec"
+msgstr[1] "%s en échec"
+
 #~ msgid "Applied as you choose it"
 #~ msgstr "Appliqué dès que vous le choisissez"
 
