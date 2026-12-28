@@ -768,6 +768,7 @@ impl FileKind {
             FileKind::Har => docs::build_har,
             FileKind::Avro => docs::build_avro,
             FileKind::Arrow => docs::build_arrow,
+            FileKind::Orc => docs::build_orc,
             _ => return None,
         })
     }

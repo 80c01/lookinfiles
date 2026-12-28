@@ -72,10 +72,11 @@ pub enum FileKind {
     Har,
     Avro,
     Arrow,
+    Orc,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 59] = [
+    pub const ALL: [FileKind; 60] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -135,6 +136,7 @@ impl FileKind {
         FileKind::Har,
         FileKind::Avro,
         FileKind::Arrow,
+        FileKind::Orc,
     ];
 }
 
@@ -494,6 +496,7 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("arrow", FileKind::Arrow),
     ("feather", FileKind::Arrow),
     ("arrows", FileKind::Arrow),
+    ("orc", FileKind::Orc),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -690,6 +693,7 @@ impl FileKind {
             FileKind::Har => nc("file kind", "HTTP Archive"),
             FileKind::Avro => nc("file kind", "Avro"),
             FileKind::Arrow => nc("file kind", "Arrow"),
+            FileKind::Orc => nc("file kind", "ORC"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)

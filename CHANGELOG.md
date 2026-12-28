@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Apache ORC files (`.orc`) show their first rows, their schema and their
+  metadata.
 - Apache Arrow and Feather files (`.arrow`, `.feather`, `.arrows`) show their
   first rows, their schema and their metadata.
 - Apache Avro files (`.avro`) show their first records, their schema and their

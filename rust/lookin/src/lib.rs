@@ -584,6 +584,8 @@ pub mod formats {
     pub mod model_info;
     pub mod notebook;
     pub mod numpy_view;
+    pub mod orc_streams;
+    pub mod orc_view;
     pub mod package_info;
     pub mod parquet_codec;
     pub mod parquet_meta;
