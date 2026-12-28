@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::xml_resolve;
 use crate::gettext::tr;
@@ -137,7 +138,7 @@ impl Ctx<'_, '_> {
             let part = xml_resolve(b"", href);
             let size = self.zip.size(&part).map_or(-1, |s| s as i64);
             if size > 0 && self.image_bytes + size as usize <= MAX_IMAGES_TOTAL {
-                image = self.zip.read(&part, MAX_IMAGE).ok();
+                image = self.zip.read(&part, MAX_IMAGE).ok().and_then(|d| metafile::decodable(&part, d));
                 self.image_bytes += image.as_ref().map_or(0, Vec::len);
             }
         }

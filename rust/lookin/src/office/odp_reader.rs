@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::gettext::{ntr, tr};
 use crate::glib;
@@ -72,25 +73,29 @@ impl Reader<'_> {
         }
         // A name stops at a NUL
         let h = glib::until_nul(href);
-        let b = if self.zip.has(h) { self.zip.read(h, MAX_PICTURE).ok().map(::glib::Bytes::from_owned) } else { None };
+        let b = if self.zip.has(h) {
+            self.zip.read(h, MAX_PICTURE).ok().and_then(|d| metafile::decodable(h, d)).map(::glib::Bytes::from_owned)
+        } else {
+            None
+        };
         self.pictures.insert(href.to_vec(), b.clone());
         b
     }
 }
 
-/// Pictures cairo cannot draw through gdk-pixbuf (metafiles)
+/// Not the pictures that nothing here can draw
 fn drawable_picture(href: Option<&[u8]>) -> bool {
     let Some(href) = href else {
         return false;
     };
     match href.iter().rposition(|&c| c == b'.') {
         None => true,
-        Some(dot) => ![&b".svm"[..], b".wmf", b".emf", b".pdf"].iter().any(|e| href[dot..].eq_ignore_ascii_case(e)),
+        Some(dot) => ![&b".svm"[..], b".pdf"].iter().any(|e| href[dot..].eq_ignore_ascii_case(e)),
     }
 }
 
 impl OdpNode {
-    /// The picture of a frame: a raster image before an SVG one, never a metafile
+    /// The picture of a frame: a raster image before an SVG one or a metafile
     fn frame_picture(&self) -> Option<&[u8]> {
         let mut svg = None;
         for n in &self.children {
@@ -99,7 +104,7 @@ impl OdpNode {
                 continue;
             }
             let href = href?;
-            if href.ends_with(b".svg") || href.ends_with(b".SVG") {
+            if [&b".svg"[..], b".wmf", b".emf"].iter().any(|e| href.to_ascii_lowercase().ends_with(e)) {
                 if svg.is_none() {
                     svg = Some(href);
                 }

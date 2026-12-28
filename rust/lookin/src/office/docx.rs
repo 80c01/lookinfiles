@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{xml_dirname, xml_resolve};
 use crate::gettext::tr;
@@ -272,7 +273,7 @@ impl<'a> DocParse<'a> {
         self.p_direct = DocxParaProps::default();
     }
 
-    /// Picture: formats the preview cannot decode (EMF, WMF...) or too large
+    /// Picture: formats the preview cannot decode or too large
     /// ones are named instead
     fn emit_image(&mut self) {
         let Some(rel) = self.rels.lookup(self.img_rid.as_deref()).filter(|r| !r.external) else {
@@ -290,7 +291,7 @@ impl<'a> DocParse<'a> {
             && size as u64 <= MAX_IMAGE as u64
             && self.image_bytes + size as usize <= MAX_IMAGES_TOTAL
         {
-            image = self.zip.read(&part, MAX_IMAGE).ok();
+            image = self.zip.read(&part, MAX_IMAGE).ok().and_then(|d| metafile::decodable(&part, d));
         }
         if let Some(data) = &image {
             self.image_bytes += data.len();
@@ -398,7 +399,8 @@ impl<'a> DocParse<'a> {
 }
 
 fn is_shown_image(path: &[u8]) -> bool {
-    const SHOWN: [&[u8]; 9] = [b".png", b".jpg", b".jpeg", b".gif", b".bmp", b".tif", b".tiff", b".webp", b".svg"];
+    const SHOWN: [&[u8]; 11] =
+        [b".png", b".jpg", b".jpeg", b".gif", b".bmp", b".tif", b".tiff", b".webp", b".svg", b".emf", b".wmf"];
     path.iter().rposition(|&c| c == b'.').is_some_and(|dot| SHOWN.iter().any(|s| path[dot..].eq_ignore_ascii_case(s)))
 }
 
@@ -804,7 +806,8 @@ mod tests {
     #[test]
     fn shown_images() {
         assert!(is_shown_image(b"word/media/a.PNG"));
-        assert!(!is_shown_image(b"word/media/a.emf"));
+        assert!(is_shown_image(b"word/media/a.emf"));
+        assert!(!is_shown_image(b"word/media/a.pdf"));
         assert!(!is_shown_image(b"word/media/png"));
     }
 }

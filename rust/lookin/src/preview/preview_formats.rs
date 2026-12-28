@@ -770,6 +770,7 @@ impl FileKind {
             FileKind::Arrow => docs::build_arrow,
             FileKind::Orc => docs::build_orc,
             FileKind::Hdf5 => docs::build_hdf5,
+            FileKind::Metafile => docs::build_metafile,
             _ => return None,
         })
     }
@@ -790,6 +791,7 @@ impl FileKind {
                     | FileKind::Comic
                     | FileKind::Track
                     | FileKind::Layered
+                    | FileKind::Metafile
                     | FileKind::Iwork
                     | FileKind::Har
             )

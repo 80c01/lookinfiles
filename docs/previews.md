@@ -145,6 +145,8 @@ format.
 - HDF5 files (also NetCDF 4 and MATLAB 7.3): the tree of the groups and of the
   datasets with their type, shape, compression and first values (not of those
   stored in blocks), the attributes.
+- Windows drawings (EMF, WMF), turned into SVG: `+` / `-` zoom them. The ones
+  inside documents are drawn too.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -354,6 +356,7 @@ every common format to L3 and never leave one below L1.
 | Apache Arrow `.arrow`, Feather `.feather`, streams `.arrows`: first rows, schema, metadata (LZ4, zstd); not the first version of Feather | L3 | `arrow_view`, `data_table` |
 | Apache ORC `.orc`: first rows, schema, metadata (zlib, snappy, LZ4, zstd; not LZO) | L3 | `orc_view`, `orc_streams`, `data_table` |
 | HDF5 `.h5`, `.hdf5`, NetCDF 4, MATLAB 7.3: groups, datasets, attributes, first values of the datasets that are not in blocks | L2 | `hdf5_view`, `hdf5_file` |
+| Windows drawings `.emf`, `.wmf`, alone or in a document: lines, shapes, texts, bitmaps (not those of EMF+ alone) | L2 | `metafile`, `metafile_canvas` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
@@ -425,8 +428,8 @@ dump (13.7 % before the preview work). Most of the rest are TeX font metrics
   stay text below each picture, so they can be searched. `+` / `-` / `0`
   zoom the pictures (up to 3x: the slides are drawn again at that size,
   `PreviewInput.zoom`). Charts and
-  diagrams show as labelled boxes, metafile pictures (EMF, WMF) are not
-  drawn, and `.ppt` text keeps the text type the file gives it (LibreOffice
+  diagrams show as labelled boxes, metafile pictures (EMF, WMF) are drawn
+  as SVG (`metafile`), and `.ppt` text keeps the text type the file gives it (LibreOffice
   exports titles as plain text boxes). LibreOffice also writes its default
   drawing style (blue fill and outline) on exported `.ppt` text boxes
   without showing it: those two values are skipped on text boxes.

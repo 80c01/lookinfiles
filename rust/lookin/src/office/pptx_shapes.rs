@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::glib::{self, MarkupFlow, MarkupHandler};
 use crate::office::pptx_build::PlaceKind;
@@ -409,7 +410,7 @@ impl Parse<'_> {
         if !decodable_picture(part) {
             return None;
         }
-        self.zip.read(part, MAX_PICTURE).ok().map(::glib::Bytes::from_owned)
+        self.zip.read(part, MAX_PICTURE).ok().and_then(|d| metafile::decodable(part, d)).map(::glib::Bytes::from_owned)
     }
 
     /// Text style elements inside a pPr / lvlNpPr / rPr (ls receives them)
@@ -880,7 +881,8 @@ fn preset_geometry(prst: Option<&[u8]>) -> Geom {
 }
 
 fn decodable_picture(part: &[u8]) -> bool {
-    const EXTS: [&[u8]; 9] = [b".png", b".jpg", b".jpeg", b".gif", b".bmp", b".tif", b".tiff", b".webp", b".svg"];
+    const EXTS: [&[u8]; 11] =
+        [b".png", b".jpg", b".jpeg", b".gif", b".bmp", b".tif", b".tiff", b".webp", b".svg", b".emf", b".wmf"];
     match part.iter().rposition(|&c| c == b'.') {
         Some(dot) => EXTS.iter().any(|e| part[dot..].eq_ignore_ascii_case(e)),
         None => false,

@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::metafile;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::zip_xml::{xml_attr, xml_resolve};
 use crate::gettext::tr;
@@ -212,8 +213,10 @@ impl BodyParse<'_> {
         let Ok(data) = self.zip.read(glib::until_nul(&part), MAX_IMAGE) else {
             return;
         };
+        let mime = if metafile::is_metafile(&data) { "image/svg+xml" } else { image_mime(&part) };
+        let Some(data) = metafile::decodable(&part, data) else { return };
         let b64 = glib::base64_encode(&data);
-        self.out.extend(format!("<img src=\"data:{};base64,", image_mime(&part)).bytes());
+        self.out.extend(format!("<img src=\"data:{mime};base64,").bytes());
         self.out.extend_from_slice(&b64);
         self.out.extend_from_slice(b"\">");
     }

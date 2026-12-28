@@ -583,6 +583,8 @@ pub mod formats {
     pub mod log_view;
     pub mod macho_info;
     pub mod man_view;
+    pub mod metafile;
+    pub mod metafile_canvas;
     pub mod model_info;
     pub mod notebook;
     pub mod numpy_view;

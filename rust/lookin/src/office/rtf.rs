@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::parse_error::ParseError;
+use crate::formats::metafile;
 use crate::gettext::tr;
 use crate::glib::{self, markup_escape};
 
@@ -285,6 +286,7 @@ impl Rtf {
                 self.pict_mime = None;
             }
             b"pngblip" if self.st.dest == Dest::Pict => self.pict_mime = Some("image/png"),
+            b"emfblip" | b"wmetafile" if self.st.dest == Dest::Pict => self.pict_mime = Some("image/svg+xml"),
             b"jpegblip" if self.st.dest == Dest::Pict => self.pict_mime = Some("image/jpeg"),
             _ => {}
         }
@@ -298,6 +300,7 @@ impl Rtf {
         }
         let hex = |c: u8| (c as char).to_digit(16).unwrap_or(0) as u8;
         let bytes: Vec<u8> = self.pict.chunks_exact(2).map(|p| (hex(p[0]) << 4) | hex(p[1])).collect();
+        let Some(bytes) = metafile::decodable(b"", bytes) else { return };
         let b64 = glib::base64_encode(&bytes);
         self.open_par();
         self.out.extend_from_slice(format!("<img src=\"data:{mime};base64,").as_bytes());
