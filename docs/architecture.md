@@ -550,6 +550,7 @@ Layers, from bottom to top
     `playlist_view` (M3U and PLS playlists as a table),
     `geo_track` (GPX, KML and GeoJSON tracks and their figures; drawn by
     `track_view`),
+    `har_view` (the requests of a `.har` recording as a table),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows
@@ -562,7 +563,8 @@ Layers, from bottom to top
   - archives and documents: `archive_listing` (ZIP, tar, gzip, ar with
     GLib; every libarchive format with `HAVE_LIBARCHIVE`, else only named),
     `zip_xml` (XML parts of ZIP-based documents: `GMarkupParser`,
-    relationship targets, names without their prefix), `comic` (comic books: the
+    relationship targets, names without their prefix), `layered` (Photoshop, Krita, OpenRaster and iWork: the flattened picture, the
+    layers), `comic` (comic books: the
     pictures of an archive as pages), `epub` (EPUB 2 / 3
     to HTML: metadata, cover, contents, first chapters), `rtf` (RTF to
     simple HTML: text styles, tables, pictures, `\info`);

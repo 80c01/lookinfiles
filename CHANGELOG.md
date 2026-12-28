@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Recordings of a browser's network (`.har`) are previewed as a table of the
+  requests, sorted and filtered; `m` shows the tree of the file.
+- Photoshop (`.psd`, `.psb`), Krita (`.kra`) and OpenRaster (`.ora`) pictures
+  show their flattened picture and the list of their layers; iWork documents
+  (`.pages`, `.numbers`, `.key`) show the preview saved in them.
 - reStructuredText (`.rst`) and AsciiDoc (`.adoc`) files are shown rendered, as
   Markdown is: titles in the tagbar, lists, tables, code, notes, links and
   pictures; `m` shows their source. A README of these formats is shown in the

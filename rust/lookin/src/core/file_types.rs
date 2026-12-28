@@ -67,10 +67,13 @@ pub enum FileKind {
     Track,
     Rst,
     AsciiDoc,
+    Layered,
+    Iwork,
+    Har,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 54] = [
+    pub const ALL: [FileKind; 57] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -125,6 +128,9 @@ impl FileKind {
         FileKind::Track,
         FileKind::Rst,
         FileKind::AsciiDoc,
+        FileKind::Layered,
+        FileKind::Iwork,
+        FileKind::Har,
     ];
 }
 
@@ -351,7 +357,6 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("jsonc", FileKind::Json),
     ("json5", FileKind::Json),
     ("webmanifest", FileKind::Json),
-    ("har", FileKind::Json),
     ("xml", FileKind::Xml),
     ("xsd", FileKind::Xml),
     ("xsl", FileKind::Xml),
@@ -468,6 +473,13 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("rest", FileKind::Rst),
     ("adoc", FileKind::AsciiDoc),
     ("asciidoc", FileKind::AsciiDoc),
+    ("psd", FileKind::Layered),
+    ("psb", FileKind::Layered),
+    ("kra", FileKind::Layered),
+    ("ora", FileKind::Layered),
+    ("pages", FileKind::Iwork),
+    ("numbers", FileKind::Iwork),
+    ("har", FileKind::Har),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -659,6 +671,9 @@ impl FileKind {
             FileKind::Track => nc("file kind", "Track"),
             FileKind::Rst => nc("file kind", "reStructuredText"),
             FileKind::AsciiDoc => nc("file kind", "AsciiDoc"),
+            FileKind::Layered => nc("file kind", "Layered Image"),
+            FileKind::Iwork => nc("file kind", "iWork"),
+            FileKind::Har => nc("file kind", "HTTP Archive"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -765,8 +780,9 @@ impl FileKind {
             | FileKind::Ole
             | FileKind::Mail
             | FileKind::Comic
-            | FileKind::Bibliography => FileFamily::Documents,
-            FileKind::Image => FileFamily::Images,
+            | FileKind::Bibliography
+            | FileKind::Iwork => FileFamily::Documents,
+            FileKind::Image | FileKind::Layered => FileFamily::Images,
             FileKind::Video => FileFamily::Videos,
             FileKind::Audio | FileKind::Playlist => FileFamily::Audio,
             FileKind::Archive => FileFamily::Archives,
@@ -791,7 +807,8 @@ impl FileKind {
             | FileKind::Contact
             | FileKind::Certificate
             | FileKind::Subtitles
-            | FileKind::Plist => FileFamily::Code,
+            | FileKind::Plist
+            | FileKind::Har => FileFamily::Code,
             _ => FileFamily::Other,
         }
     }

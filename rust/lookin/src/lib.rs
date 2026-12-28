@@ -348,6 +348,7 @@ pub mod office {
     pub mod docx;
     pub mod docx_styles;
     pub mod epub;
+    pub mod layered;
     pub mod odf;
     pub mod odp_geometry;
     pub mod odp_reader;
@@ -568,6 +569,7 @@ pub mod formats {
     pub mod font_info;
     pub mod geo_track;
     pub mod gettext_view;
+    pub mod har_view;
     pub mod hex_dump;
     pub mod json_view;
     pub mod log_view;

@@ -755,6 +755,9 @@ impl FileKind {
             FileKind::Bibliography => docs::build_bibliography,
             FileKind::Playlist => docs::build_playlist,
             FileKind::Track => docs::build_track,
+            FileKind::Layered => docs::build_layered,
+            FileKind::Iwork => docs::build_layered,
+            FileKind::Har => docs::build_har,
             _ => return None,
         })
     }
@@ -768,7 +771,16 @@ impl FileKind {
     pub fn has_raw_builder(self) -> bool {
         // Word and OpenDocument text: pages / text
         self.data_tree_builder().is_some()
-            || matches!(self, FileKind::Document | FileKind::Ole | FileKind::Comic | FileKind::Track)
+            || matches!(
+                self,
+                FileKind::Document
+                    | FileKind::Ole
+                    | FileKind::Comic
+                    | FileKind::Track
+                    | FileKind::Layered
+                    | FileKind::Iwork
+                    | FileKind::Har
+            )
     }
 }
 
@@ -778,7 +790,11 @@ impl PreviewInput<'_> {
     pub fn reads_file(&self) -> bool {
         let cut = self.text.is_none() || self.text_truncated;
         self.kind == FileKind::Mail
-            || (cut && matches!(self.kind, FileKind::Log | FileKind::Rtf | FileKind::Notebook | FileKind::Track))
+            || (cut
+                && matches!(
+                    self.kind,
+                    FileKind::Log | FileKind::Rtf | FileKind::Notebook | FileKind::Track | FileKind::Har
+                ))
     }
 }
 

@@ -204,6 +204,11 @@ fn detect_binary() {
     assert_eq!(detect("a.rst", b"Title\n=====\n"), FileKind::Rst);
     assert_eq!(detect("a.adoc", b"= Title\n"), FileKind::AsciiDoc);
     assert!(name_is(is_renderable_file, Some("a.rst")));
+    assert_eq!(detect("a.bin", b"8BPS\0\x01\0\0"), FileKind::Layered);
+    assert_eq!(detect("a.kra", b"PK\x03\x04"), FileKind::Layered);
+    assert_eq!(detect("a.pages", b"PK\x03\x04"), FileKind::Iwork);
+    assert_eq!(detect("a.key", b"PK\x03\x04 Index/Document.iwa"), FileKind::Iwork);
+    assert_eq!(detect("site.har", b"{\"log\": {}}"), FileKind::Har);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

@@ -16,9 +16,9 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::geo_track::{geo_parse_json, geo_parse_xml, GeoData};
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook,
-    numpy_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view, pyc_info, shortcut_info, sqlite_view,
-    subtitle_view, tfm_info, torrent_info, wasm_info,
+    bibtex_view, cert_view, class_info, elf_info, font_info, gettext_view, har_view, macho_info, man_view, model_info,
+    notebook, numpy_view, parquet_view, pcap_info, pe_info, playlist_view, plist_view, pyc_info, shortcut_info,
+    sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -29,7 +29,7 @@ use crate::mail::mail_store::MAIL_STORE_HEADER_BYTES;
 use crate::mail::mail_tnef::{mail_tnef_looks_like, mail_tnef_read};
 use crate::mail::mail_view::{mail_view_format_date, MAIL_VIEW_MAX_PART};
 use crate::office::office97::office97_preview;
-use crate::office::{comic, docx, epub, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
+use crate::office::{comic, docx, epub, layered, odf, odp_reader, odt_reader, pptx, rtf, spreadsheet};
 use crate::preview::preview_doc::PreviewStyle;
 use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc};
 use crate::preview::track_view::track_view_append;
@@ -619,6 +619,34 @@ pub(super) fn build_track(input: &Input, _c: Option<&gio::Cancellable>) -> Built
             super::build_data(&Input { kind, text: Some(&text), raw: false, ..*input })
         }
     }
+}
+
+// --- Pictures made of layers, iWork ---
+
+pub(super) fn build_layered(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    if input.raw && input.head.starts_with(b"PK") {
+        return super::build_archive(input, cancellable); // m: what the archive holds
+    }
+    if input.raw {
+        return Err(BuildError::NoPreview); // the bytes
+    }
+    let kind = if input.kind == FileKind::Iwork { tr("iWork document") } else { tr("Layered image") };
+    let mut doc = input.titled_body(kind.as_bytes(), &OwnedDoc::new());
+    layered::layered_append(&mut doc.writer(), input.path_bytes(), input.zoom, cancellable)?;
+    Ok(doc)
+}
+
+// --- Recordings of a browser's network ---
+
+pub(super) fn build_har(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let text = input.whole_text()?;
+    if input.raw {
+        // m: the tree of the JSON
+        return super::build_data(&Input { kind: FileKind::Json, text: Some(&text), raw: false, ..*input });
+    }
+    let mut doc = OwnedDoc::new();
+    har_view::har_view_append(&mut doc.writer(), &text, input.table)?;
+    Ok(doc)
 }
 
 // --- Subtitles ---

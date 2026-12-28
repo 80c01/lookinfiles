@@ -128,6 +128,12 @@ format.
   titles, lists, tables, code, notes, links, pictures, substitutions and
   attributes. Included files and generated parts (tables of contents, autodoc)
   are not read.
+- Pictures made of layers (Photoshop, Krita, OpenRaster): the flattened picture
+  that the program saved, the dimensions, the list of the layers. iWork
+  documents: the preview saved in them. `m` lists the archive, or the bytes.
+- Recordings of a browser's network (`.har`) as a table: method, status, type,
+  bytes, time, address; it sorts and filters like the CSV one. `m` shows the
+  JSON tree.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -329,6 +335,8 @@ every common format to L3 and never leave one below L1.
 | Playlists `.m3u`, `.m3u8`, `.pls`: titles, durations, files | L3 | `playlist_view` |
 | Tracks `.gpx`, `.kml`, `.kmz`, `.geojson`: drawn to scale, height profile, figures, places; no map behind | L3 | `geo_track`, `track_view` |
 | reStructuredText `.rst`, AsciiDoc `.adoc`: rendered as Markdown; included files named, not read | L3 | `light_markup`, `rst`, `asciidoc` |
+| Photoshop `.psd`, Krita `.kra`, OpenRaster `.ora`: flattened picture, layers; iWork: the preview saved in it | L2 | `layered`, `picture_pixels` |
+| Network recordings `.har`: requests sorted and filtered as a spreadsheet | L3 | `har_view`, `table_order` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
