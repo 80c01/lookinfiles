@@ -566,6 +566,7 @@ pub mod formats {
     pub mod macho_info;
     pub mod man_view;
     pub mod notebook;
+    pub mod numpy_view;
     pub mod parquet_codec;
     pub mod parquet_meta;
     pub mod parquet_pages;

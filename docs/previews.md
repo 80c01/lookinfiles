@@ -105,6 +105,9 @@ format.
   `BYTE_STREAM_SPLIT` values. A column that cannot be decoded (Brotli or
   LZO pages, a damaged page) says so below the table; an encrypted footer
   is only named.
+- NumPy arrays (`.npy`) and their archives (`.npz`): type, shape and the
+  first 100 rows and 20 columns; of an array of more dimensions, its first
+  table.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -306,6 +309,7 @@ every common format to L3 and never leave one below L1.
 | Spreadsheets `.xlsx` / `.ods`: all the sheets on one page (10,000 rows in all) or one, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
 | SQLite (libsqlite3, optional): all the tables and views on one page or one, sorted and filtered as a spreadsheet (rows read for at most 5 seconds) | L3 | `sqlite_view`, `table_order`, `preview_table` |
 | Apache Parquet: first rows, schema, row groups, metadata (ZSTD pages with libzstd, optional) | L3 | `parquet_view`, `parquet_meta`, `parquet_pages` |
+| NumPy arrays `.npy`, `.npz`: type, shape, first values | L3 | `numpy_view`, `byte_source` |
 | Fonts | L3 | `font_info` |
 | Word `.docx`: pages (size, margins, header / footer on each page); `m`: text with fonts, colours, paragraph layout, lists, tables, header / footer | L3 | `docx`, `docx_styles`, `doc_writer`, `doc_pages` |
 | OpenDocument `.odt`: pages from the styles (fonts, colours, spacing, lists, tables, pictures, master page); `m`: text (HTML) | L3 | `odt_reader`, `odp_styles`, `doc_pages`, `odf` |

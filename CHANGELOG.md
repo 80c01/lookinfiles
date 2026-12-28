@@ -8,6 +8,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- NumPy arrays (`.npy`, `.npz`) are previewed: type, shape and first values.
 - Subtitle files (`.srt`, `.vtt`, `.ass`) are previewed as a table: start,
   duration and text of each subtitle.
 - Windows programs and libraries (`.exe`, `.dll`...) and macOS ones (Mach-O)

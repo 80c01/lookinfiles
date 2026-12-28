@@ -746,6 +746,7 @@ impl FileKind {
             FileKind::Pe => docs::build_pe,
             FileKind::MachO => docs::build_macho,
             FileKind::Subtitles => docs::build_subtitles,
+            FileKind::Numpy => docs::build_numpy,
             _ => return None,
         })
     }

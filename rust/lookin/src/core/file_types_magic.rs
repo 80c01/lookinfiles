@@ -45,6 +45,9 @@ fn detect_binary_magic(name: Option<&[u8]>, head: &[u8], by_name: FileKind) -> F
     }
     // ZIP: an office document or e-book if the name says so, or if its
     // first entries (local file names are not compressed) show the parts
+    if h(0, b"\x93NUMPY") || (h(0, b"PK\x03\x04") && by_name == FileKind::Numpy) {
+        return FileKind::Numpy; // an array (.npy), an archive of them (.npz)
+    }
     if h(0, b"PK\x03\x04") || h(0, b"PK\x05\x06") {
         if matches!(by_name, FileKind::Document | FileKind::Spreadsheet | FileKind::Presentation | FileKind::Ebook) {
             return by_name;

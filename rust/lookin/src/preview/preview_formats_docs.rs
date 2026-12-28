@@ -12,9 +12,10 @@ use super::{
 use crate::core::parse_error::ParseError;
 use crate::formats::byte_source::ByteSource;
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
+use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
-    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, notebook, parquet_view, pcap_info,
-    pe_info, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
+    cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, notebook, numpy_view, parquet_view,
+    pcap_info, pe_info, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -580,6 +581,18 @@ pub(super) fn build_macho(input: &Input, _c: Option<&gio::Cancellable>) -> Built
     let mut body = OwnedDoc::new();
     info.append(&mut body.writer());
     Ok(input.titled_body(info.type_name().as_bytes(), &body))
+}
+
+pub(super) fn build_numpy(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    let mut body = OwnedDoc::new();
+    let label = if input.head.starts_with(b"PK") {
+        numpy_view::numpy_archive_append(&mut body.writer(), &ZipReader::open(input.path_bytes())?)?;
+        tr("NumPy archive")
+    } else {
+        numpy_view::numpy_view_append(&mut body.writer(), &mut ByteSource::open(input.path_bytes())?)?;
+        tr("NumPy array")
+    };
+    Ok(input.titled_body(label.as_bytes(), &body))
 }
 
 // --- Binary formats read whole ---

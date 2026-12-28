@@ -187,6 +187,8 @@ fn detect_binary() {
     assert_eq!(detect("film.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"), FileKind::Subtitles);
     assert_eq!(detect("cues", b"WEBVTT\n\n"), FileKind::Subtitles);
     assert!(FileKind::Subtitles.is_text());
+    assert_eq!(detect("weights", b"\x93NUMPY\x01\0\x76\0{"), FileKind::Numpy);
+    assert_eq!(detect("data.npz", b"PK\x03\x04\x14\0"), FileKind::Numpy);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;
