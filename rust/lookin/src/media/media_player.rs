@@ -783,11 +783,33 @@ mod player {
 
     // --- GtkMediaStream / GtkMediaFile ---
 
+    /// Whether an element of GStreamer opens addresses found in what it reads
+    fn reads_addresses(klass: &str, name: &str) -> bool {
+        let named = ["hls", "dash", "mss", "sdp", "rtsp", "applehttp", "concat"].iter().any(|n| name.contains(n));
+        let demuxer = klass.contains("Demux") || klass.contains("Source");
+        klass.contains("Adaptive") || (demuxer && (klass.contains("Network") || named))
+    }
+
+    /// The files that are lists of addresses (HLS, DASH, SDP...) are never
+    /// played, whatever their name: showing one would call its servers
+    fn refuse_addresses() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            for factory in gst::ElementFactory::factories_with_type(gst::ElementFactoryType::ANY, gst::Rank::MARGINAL) {
+                let klass = factory.metadata("klass").unwrap_or_default();
+                if reads_addresses(klass, &factory.name()) {
+                    factory.set_rank(gst::Rank::NONE);
+                }
+            }
+        });
+    }
+
     fn ensure_playbin(p: &Imp) -> Option<gst::Element> {
         if let Some(playbin) = playbin(p) {
             return Some(playbin);
         }
         gst::init().ok()?;
+        refuse_addresses();
         let playbin = gst::ElementFactory::make("playbin").build().ok()?;
         let sink = gst::ElementFactory::make("appsink").build().ok()?.downcast::<gst_app::AppSink>().ok()?;
         let caps = gst::Caps::builder("video/x-raw").field("format", "BGRA").build();

@@ -561,6 +561,25 @@ fn files() {
         let s = &open_new("notes.mkv");
         assert!(poll_for(s, has_error));
 
+        // A list of addresses under the name of a video: no server is called
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        let hls = format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n{at}/a.ts\n#EXT-X-ENDLIST\n");
+        let dash = format!(
+            "<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\" \
+             mediaPresentationDuration=\"PT4S\"><BaseURL>{at}/</BaseURL><Period><AdaptationSet mimeType=\"video/mp4\">\
+             <Representation id=\"1\" bandwidth=\"1000\"><BaseURL>a.mp4</BaseURL></Representation>\
+             </AdaptationSet></Period></MPD>\n"
+        );
+        for list in [hls, dash] {
+            std::fs::write(path("list.mp4"), list).unwrap();
+            let s = &open_new("list.mp4");
+            assert!(poll_for(s, has_error));
+            spin(300);
+            assert!(server.accept().is_err());
+        }
+
         // Not a local file
         let s = &media_player_new();
         file(s).set_file(Some(&gtk4::gio::File::for_uri("http://example.invalid/movie.mkv")));
