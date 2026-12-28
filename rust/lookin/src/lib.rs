@@ -576,6 +576,7 @@ pub mod formats {
     pub mod pcap_info;
     pub mod pe_info;
     pub mod picture_pixels;
+    pub mod plist_view;
     pub mod png_encode;
     pub mod pyc_info;
     pub mod side_diff;

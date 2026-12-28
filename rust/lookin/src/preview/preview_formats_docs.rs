@@ -15,7 +15,8 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
     cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook, numpy_view,
-    parquet_view, pcap_info, pe_info, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info, wasm_info,
+    parquet_view, pcap_info, pe_info, plist_view, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info,
+    wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -612,6 +613,15 @@ pub(super) fn build_model(input: &Input, _c: Option<&gio::Cancellable>) -> Built
     let mut body = OwnedDoc::new();
     info.append(&mut body.writer());
     Ok(input.titled_body(tr("Model weights").as_bytes(), &body))
+}
+
+pub(super) fn build_plist(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    if input.size > 32 * 1024 * 1024 {
+        return Err(invalid(tr("file too large").as_bytes()));
+    }
+    let mut doc = OwnedDoc::new();
+    plist_view::plist_view_append(&mut doc.writer(), &get_contents(input.path_bytes())?, input.fold)?;
+    Ok(doc)
 }
 
 // --- Binary formats read whole ---

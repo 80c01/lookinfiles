@@ -113,6 +113,8 @@ format.
 - Weights of machine learning models (`.safetensors`, `.gguf`): number of
   parameters, types, metadata and the list of the tensors with their shapes.
   Only the header is read, whatever the size of the file.
+- Binary property lists (`.plist` of macOS and iOS) as a tree of keys and
+  values, folded like the JSON one.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -308,6 +310,7 @@ every common format to L3 and never leave one below L1.
 | TOML (`.toml`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile`): as written, tables and multi-line arrays folding, headers in the tagbar | L3 | `toml_view`, `text_outline`, `preview_folding`, `preview_location` |
 | YAML (`.yaml`, `.yml`, `.cff`, `.clang-format`... or a `%YAML` directive): as written, mappings and sequences folding, keys in the tagbar | L3 | `yaml_view`, `text_outline`, `preview_folding`, `preview_location` |
 | Subtitles `.srt`, `.vtt`, `.ass`, `.ssa`: table of start, duration and text | L3 | `subtitle_view` |
+| Binary property lists `.plist`: tree, folding, path at the cursor | L3 | `plist_view`, `data_tree`, `preview_folding` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

@@ -544,6 +544,7 @@ Layers, from bottom to top
     `picture_pixels` (pictures decoded in the worker into the pixels of a
     preview document),
     `model_info` (headers of `.safetensors` and `.gguf` model weights),
+    `plist_view` (binary property lists as a tree),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

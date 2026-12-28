@@ -60,10 +60,11 @@ pub enum FileKind {
     Numpy,
     Model,
     Comic,
+    Plist,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 47] = [
+    pub const ALL: [FileKind; 48] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -111,6 +112,7 @@ impl FileKind {
         FileKind::Numpy,
         FileKind::Model,
         FileKind::Comic,
+        FileKind::Plist,
     ];
 }
 
@@ -625,6 +627,7 @@ impl FileKind {
             FileKind::Numpy => nc("file kind", "NumPy Array"),
             FileKind::Model => nc("file kind", "Model Weights"),
             FileKind::Comic => nc("file kind", "Comic Book"),
+            FileKind::Plist => nc("file kind", "Property List"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
@@ -753,7 +756,8 @@ impl FileKind {
             | FileKind::Calendar
             | FileKind::Contact
             | FileKind::Certificate
-            | FileKind::Subtitles => FileFamily::Code,
+            | FileKind::Subtitles
+            | FileKind::Plist => FileFamily::Code,
             _ => FileFamily::Other,
         }
     }

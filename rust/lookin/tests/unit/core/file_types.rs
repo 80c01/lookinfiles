@@ -193,6 +193,8 @@ fn detect_binary() {
     assert_eq!(detect("model.safetensors", b"\x40\0\0\0\0\0\0\0{\"a\""), FileKind::Model);
     assert_eq!(detect("a.cbz", b"PK\x03\x04\x14\0"), FileKind::Comic);
     assert_eq!(detect("a.cbr", b"Rar!\x1A\x07\0"), FileKind::Comic);
+    assert_eq!(detect("Info.plist", b"bplist00\xd1\x01\x02"), FileKind::Plist);
+    assert_eq!(detect("Info.plist", b"<?xml version=\"1.0\"?><plist/>"), FileKind::Xml);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

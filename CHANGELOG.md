@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Binary property lists (`.plist` of macOS and iOS) are shown as a tree of
+  keys and values, like the XML ones.
 - Comic books (`.cbz`, `.cbr`, `.cb7`, `.cbt`) open on their first page;
   `PgDn` / `PgUp` turn the pages and `m` lists the files of the archive.
 - Model weights (`.safetensors`, `.gguf`) are previewed: number of
