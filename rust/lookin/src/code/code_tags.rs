@@ -586,6 +586,9 @@ fn run_ctags(
     let launcher = gio::SubprocessLauncher::new(
         gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE,
     );
+    // Not in the folder the program was started from: ctags runs the options
+    // that a project leaves there (.ctags.d)
+    launcher.set_cwd(gtk4::glib::home_dir());
     let program = glib::path_from_bytes(program);
     let args = [
         "--output-format=json",
@@ -603,7 +606,8 @@ fn run_ctags(
     argv.extend(args.iter().map(OsStr::new));
     let proc = launcher.spawn(&argv).ok()?;
     let mut list = Vec::new();
-    for p in paths {
+    // (one path a line)
+    for p in paths.iter().filter(|p| !p.contains(&b'\n')) {
         list.extend_from_slice(glib::until_nul(p));
         list.push(b'\n');
     }

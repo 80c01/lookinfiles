@@ -127,9 +127,10 @@ fn launcher_in(pdf: &[u8]) -> gio::SubprocessLauncher {
 
 /// "synctex" run with args in the PDF's folder, None if it cannot start
 fn spawn_synctex(pdf: &[u8], args: &[&[u8]]) -> Option<gio::Subprocess> {
-    let argv: Vec<OsString> = std::iter::once(&b"synctex"[..])
-        .chain(args.iter().copied())
-        .map(|a| path_from_bytes(a).into_os_string())
+    // Its full path: Windows would first look for it beside the PDF
+    let program = glib::find_program_in_path("synctex")?;
+    let argv: Vec<OsString> = std::iter::once(program.into_os_string())
+        .chain(args.iter().map(|a| path_from_bytes(a).into_os_string()))
         .collect();
     let argv: Vec<&OsStr> = argv.iter().map(OsString::as_os_str).collect();
     launcher_in(pdf).spawn(&argv).ok()

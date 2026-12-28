@@ -373,6 +373,16 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         }
     }
 
+    // Windows looks for programs in the current folder before the PATH: not in
+    // the project the program was started from
+    #[cfg(windows)]
+    {
+        start_dir = crate::glib::canonicalize_filename(&start_dir, Some(&cwd));
+        if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(std::path::Path::parent) {
+            let _ = std::env::set_current_dir(dir);
+        }
+    }
+
     game_rand_start(); // before a session opens its tabs
     let built = main_window_build(
         win_width,

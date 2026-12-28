@@ -124,6 +124,11 @@ fn index_with(program: &CStr) {
     set_contents(&h, "int total(int n);\nextern int verbose;\n");
     let (a_c, h_c, cache_c): (CString, CString, CString) =
         (cstr(a.to_str().unwrap()), cstr(h.to_str().unwrap()), cstr(cache.to_str().unwrap()));
+    // A name of two lines is not two files
+    let two = [b"/none\n", a_c.to_bytes()].concat();
+    let odd = CodeTagsIndex::new(Some(program.to_bytes()), None);
+    odd.update(&[&two], None);
+    assert!(odd.lookup(b"total").is_empty());
     let paths: Vec<&[u8]> = vec![a_c.to_bytes(), h_c.to_bytes()];
     let idx = CodeTagsIndex::new(Some(program.to_bytes()), Some(cache_c.to_bytes()));
     assert!(idx.update(&paths, None));
