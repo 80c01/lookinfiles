@@ -136,7 +136,8 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
         d.add_button(&tr("_OK"), ResponseType::Ok);
         d
     };
-    dlg.set_default_response(if confirm { ResponseType::Yes } else { ResponseType::Ok });
+    // Enter never accepts the key of an unknown machine
+    dlg.set_default_response(if confirm { ResponseType::No } else { ResponseType::Ok });
     dlg.set_width(440);
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     bx.set_margin_top(14);

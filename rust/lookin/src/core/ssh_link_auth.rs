@@ -161,7 +161,9 @@ impl LinkThread {
             Some(instruction) => [&instruction, &b"\n"[..], &question.unwrap_or_default()].concat(),
             None => question.unwrap_or_else(|| tr("Verification code:").into_bytes()),
         };
-        self.ask_for(AskStage::Interactive, AskKind::Secret, &text);
+        // The machine wrote the text: say so, for it may ask for anything
+        let from = crate::glib::printf_s(&tr("%s asks:"), &self.prompt_target());
+        self.ask_for(AskStage::Interactive, AskKind::Secret, &[&from[..], b"\n", &text].concat());
     }
 
     /// The next key file: offered with its public part, else once loaded
