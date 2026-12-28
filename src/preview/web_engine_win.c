@@ -400,6 +400,10 @@ static HRESULT on_permission(Engine* e, void* sender, void* args) {
 }
 
 /* A link or script opens a new window: a new tab loading its address */
+static gboolean is_file_uri(const gchar* uri) {
+    return uri != NULL && g_ascii_strncasecmp(uri, "file:", 5) == 0;
+}
+
 static HRESULT on_new_window(Engine* e, void* sender, void* data) {
     (void)sender;
     ICoreWebView2NewWindowRequestedEventArgs* args = data;
@@ -407,6 +411,13 @@ static HRESULT on_new_window(Engine* e, void* sender, void* data) {
     ICoreWebView2NewWindowRequestedEventArgs_get_Uri(args, &w);
     gchar* uri = take_string(w);
     ICoreWebView2NewWindowRequestedEventArgs_put_Handled(args, TRUE);
+    /* A page opens a tab when it is clicked, never by itself; a file only from a file */
+    BOOL clicked = FALSE;
+    ICoreWebView2NewWindowRequestedEventArgs_get_IsUserInitiated(args, &clicked);
+    if (!clicked || uri == NULL || (is_file_uri(uri) && !is_file_uri(e->uri))) {
+        g_free(uri);
+        return S_OK;
+    }
     GtkWidget* view = uri != NULL && e->cb->create != NULL ? e->cb->create(e->data, e->host, uri) : NULL;
     Engine* ne = engine_of(view);
     if (ne != NULL) {

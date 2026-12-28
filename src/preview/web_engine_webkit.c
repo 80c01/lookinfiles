@@ -111,6 +111,27 @@ static gboolean on_decide_policy(WebKitWebView* view, WebKitPolicyDecision* deci
     return TRUE;
 }
 
+/* A download that the page starts by itself (<a download>, an attachment):
+ * nothing is written; its address goes to the default application */
+static void on_download_started(WebKitNetworkSession* session, WebKitDownload* download, gpointer data) {
+    (void)session;
+    (void)data;
+    WebKitWebView* view = webkit_download_get_web_view(download);
+    gchar* uri = g_strdup(webkit_uri_request_get_uri(webkit_download_get_request(download)));
+    webkit_download_cancel(download);
+    Engine* e = view != NULL ? engine_of(GTK_WIDGET(view)) : NULL;
+    if (e != NULL && uri != NULL && web_address_shown(uri)) external(e, uri, TRUE);
+    g_free(uri);
+}
+
+/* Once per session: the views share it */
+static void refuse_downloads(WebKitWebView* view) {
+    WebKitNetworkSession* session = webkit_web_view_get_network_session(view);
+    if (session == NULL || g_object_get_data(G_OBJECT(session), ENGINE_KEY) != NULL) return;
+    g_object_set_data(G_OBJECT(session), ENGINE_KEY, GINT_TO_POINTER(1));
+    g_signal_connect(session, "download-started", G_CALLBACK(on_download_started), NULL);
+}
+
 /* Camera, microphone, location, notifications...: denied */
 static gboolean on_permission(WebKitWebView* view, WebKitPermissionRequest* request, gpointer data) {
     (void)view;
@@ -149,6 +170,7 @@ static GtkWidget* engine_new_view(GtkWidget* related, const WebEngineCallbacks* 
     e->cb = callbacks;
     e->data = data;
     g_object_set_data_full(G_OBJECT(view), ENGINE_KEY, e, g_free);
+    refuse_downloads(WEBKIT_WEB_VIEW(view));
     g_signal_connect(view, "notify::title", G_CALLBACK(on_title), e);
     g_signal_connect(view, "notify::uri", G_CALLBACK(on_uri), e);
     g_signal_connect(view, "notify::estimated-load-progress", G_CALLBACK(on_progress), e);
