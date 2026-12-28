@@ -11,10 +11,12 @@
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
 use crate::core::file_types::is_org_file;
+use crate::core::untrusted_names::{address_is_web, names_server, type_is_shown};
 use crate::core::view_modes::EditorMode;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_defs::app_window;
 use crate::editor::editor_modes_private::{tab_keep_handler, EmacsPrefix, EmacsPromptFunc, OrgPrefix};
+use crate::gettext::tr;
 use crate::glib::{build_filename, dirname, file_test, path_bytes, path_from_bytes, path_is_absolute, until_nul};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::org::org_doc::OrgFold;
@@ -810,6 +812,10 @@ fn open_link(tab: &Tab) {
     let launch = |uri: &str| crate::test_hooks::launch_uri(uri, app_window(app).as_ref());
     if target.windows(3).any(|w| w == b"://") || target.starts_with(b"mailto:") {
         let uri = String::from_utf8_lossy(target);
+        if !address_is_web(target) {
+            echo_bytes(tab, &crate::glib::printf_s(&tr("Address not opened: %s"), target));
+            return;
+        }
         launch(&uri);
         org_echo_str(tab, &uri);
         return;
@@ -825,6 +831,10 @@ fn open_link(tab: &Tab) {
         }
     }
     let path = link_path(tab, target);
+    if names_server(target) || names_server(&path) && !tab.path().is_some_and(|p| names_server(&p)) {
+        echo_bytes(tab, &crate::glib::printf_s(&tr("Address not opened: %s"), target));
+        return;
+    }
     let file = path_from_bytes(&path);
     let launch_file = || {
         if let Ok(uri) = gtk4::glib::filename_to_uri(&file, None) {
@@ -835,8 +845,11 @@ fn open_link(tab: &Tab) {
         let (ctype, _) = gtk4::gio::content_type_guess(Some(&file), None::<&[u8]>);
         if gtk4::gio::content_type_is_a(&ctype, "text/plain") || is_org_file(&path) {
             editor_open(app, crate::glib::basename(&path), &path);
-        } else {
+        } else if gtk4::gio::content_type_get_mime_type(&ctype).is_some_and(|m| type_is_shown(&m)) {
             launch_file();
+        } else {
+            // Its application could be the file itself
+            echo_bytes(tab, &crate::glib::printf_s(&tr("File not opened from a link: %s"), target));
         }
     } else if file_test(&path, G_FILE_TEST_IS_DIR as i32) {
         launch_file();

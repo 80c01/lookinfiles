@@ -7,7 +7,9 @@ use crate::core::app_events::app_emit;
 use crate::core::app_events::AppEvent;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
+use crate::core::untrusted_names::{address_is_web, names_server};
 use crate::editor::editor::editor_open;
+use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
 use crate::markup::md_out::MdOut;
@@ -224,9 +226,15 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> bool {
     // 1. If clicked on link, open it
     if let Some(target) = &info.link_target {
         if target.contains("://") {
-            let launcher = gtk4::UriLauncher::new(target);
-            let window: Option<gtk4::Window> = app.frame.window.get().and_downcast();
-            launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
+            if address_is_web(target.as_bytes()) {
+                let window: Option<gtk4::Window> = app.frame.window.get().and_downcast();
+                crate::test_hooks::launch_uri(target, window.as_ref());
+            } else {
+                let text = crate::glib::printf_s(&tr("Address not opened: %s"), target.as_bytes());
+                crate::core::app_events::notice(app, Some(&text), false);
+            }
+            return true;
+        } else if names_server(target.as_bytes()) {
             return true;
         } else if std::path::Path::new(target).exists() {
             editor_open(app, target.as_bytes(), target.as_bytes());

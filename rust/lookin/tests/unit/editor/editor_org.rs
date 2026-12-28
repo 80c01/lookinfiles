@@ -736,8 +736,9 @@ fn links_navigation() {
         "a.org",
         EditorMode::Orgmode,
         "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
-                       [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend",
+                       [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend\n[[smb://host/a]] [[./run.exe]]",
     );
+    std::fs::write(dir.join("run.exe"), b"MZ\x90\0").expect("written");
     w.tab.path.set(dir.join("a.org").to_str().map(str::as_bytes));
     let links: [(i32, &str, Option<&str>); 8] = [
         (3, "[launch https://e.org]", Some("https://e.org")),
@@ -761,6 +762,14 @@ fn links_navigation() {
         if let Some(e) = echo {
             echo_is(e);
         }
+    }
+    // What could start a program
+    for (col, echo) in [(3, "Address not opened: smb://host/a"), (22, "File not opened from a link: ./run.exe")] {
+        cursor_at(w, 6, col);
+        echo_clear();
+        cc(w, gd::GDK_KEY_o, false);
+        events_are("");
+        echo_is(echo);
     }
     cursor_at(w, 1, 110);
     cc(w, gd::GDK_KEY_o, false);
@@ -793,7 +802,7 @@ fn links_navigation() {
     answer(" https://x.org ");
     events_clear();
     answer("X");
-    assert!(text_of(w).ends_with("\nend[[https://x.org][X]]"));
+    assert!(text_of(w).contains("\nend[[https://x.org][X]]\n"));
     world_free(w);
     let _ = std::fs::remove_dir_all(&dir);
 }
