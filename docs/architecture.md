@@ -545,6 +545,7 @@ Layers, from bottom to top
     preview document),
     `model_info` (headers of `.safetensors` and `.gguf` model weights),
     `plist_view` (binary property lists as a tree),
+    `shortcut_info` (Windows `.lnk`),
     `subtitle_view` (SubRip, WebVTT and SubStation cues as a table);
   - binaries: `hex_dump` (16 bytes per line, fixed width), `elf_info` (ELF
     header, libraries, symbols, read through a callback), `pe_info` (Windows

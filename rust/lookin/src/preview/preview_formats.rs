@@ -750,6 +750,7 @@ impl FileKind {
             FileKind::Model => docs::build_model,
             FileKind::Comic => docs::build_comic,
             FileKind::Plist => docs::build_plist,
+            FileKind::Shortcut => docs::build_shortcut,
             _ => return None,
         })
     }

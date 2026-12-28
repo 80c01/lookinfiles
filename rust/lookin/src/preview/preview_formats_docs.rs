@@ -15,8 +15,8 @@ use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::zip_reader::ZipReader;
 use crate::formats::{
     cert_view, class_info, elf_info, font_info, gettext_view, macho_info, man_view, model_info, notebook, numpy_view,
-    parquet_view, pcap_info, pe_info, plist_view, pyc_info, sqlite_view, subtitle_view, tfm_info, torrent_info,
-    wasm_info,
+    parquet_view, pcap_info, pe_info, plist_view, pyc_info, shortcut_info, sqlite_view, subtitle_view, tfm_info,
+    torrent_info, wasm_info,
 };
 use crate::gettext::{ntr, tr};
 use crate::glib::{self, Arg};
@@ -663,4 +663,8 @@ pub(super) fn build_tfm(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
 
 pub(super) fn build_pcap(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
     build_binary_doc(input, tr("Packet capture"), 32 * 1024 * 1024, pcap_info::pcap_info_append)
+}
+
+pub(super) fn build_shortcut(input: &Input, _c: Option<&gio::Cancellable>) -> Built {
+    build_binary_doc(input, tr("Windows shortcut"), 1024 * 1024, shortcut_info::shortcut_info_append)
 }

@@ -195,6 +195,7 @@ fn detect_binary() {
     assert_eq!(detect("a.cbr", b"Rar!\x1A\x07\0"), FileKind::Comic);
     assert_eq!(detect("Info.plist", b"bplist00\xd1\x01\x02"), FileKind::Plist);
     assert_eq!(detect("Info.plist", b"<?xml version=\"1.0\"?><plist/>"), FileKind::Xml);
+    assert_eq!(detect("App.lnk", b"\x4C\0\0\0\x01\x14\x02\0\0\0"), FileKind::Shortcut);
     let mut pe = vec![0u8; 0x60];
     pe[..2].copy_from_slice(b"MZ");
     pe[0x3c] = 0x40;

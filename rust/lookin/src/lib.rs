@@ -579,6 +579,7 @@ pub mod formats {
     pub mod plist_view;
     pub mod png_encode;
     pub mod pyc_info;
+    pub mod shortcut_info;
     pub mod side_diff;
     pub mod sqlite_view;
     pub mod subtitle_view;

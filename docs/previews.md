@@ -115,6 +115,8 @@ format.
   Only the header is read, whatever the size of the file.
 - Binary property lists (`.plist` of macOS and iOS) as a tree of keys and
   values, folded like the JSON one.
+- Windows shortcuts (`.lnk`): the file they open, its arguments, the folder
+  it starts in.
 - Archives (`.zip`, `.jar`, `.tar`, `.tar.gz`, `.a`, `.deb`...) listed with sizes and
   dates; a gzipped file shows its content. Certificates and keys (PEM, DER):
   subject, issuer, validity, alternative names, key, fingerprints (private
@@ -311,6 +313,7 @@ every common format to L3 and never leave one below L1.
 | YAML (`.yaml`, `.yml`, `.cff`, `.clang-format`... or a `%YAML` directive): as written, mappings and sequences folding, keys in the tagbar | L3 | `yaml_view`, `text_outline`, `preview_folding`, `preview_location` |
 | Subtitles `.srt`, `.vtt`, `.ass`, `.ssa`: table of start, duration and text | L3 | `subtitle_view` |
 | Binary property lists `.plist`: tree, folding, path at the cursor | L3 | `plist_view`, `data_tree`, `preview_folding` |
+| Windows shortcuts `.lnk`: target, arguments, folder | L2 | `shortcut_info` |
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |

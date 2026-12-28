@@ -61,10 +61,11 @@ pub enum FileKind {
     Model,
     Comic,
     Plist,
+    Shortcut,
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 48] = [
+    pub const ALL: [FileKind; 49] = [
         FileKind::Text,
         FileKind::Markdown,
         FileKind::Html,
@@ -113,6 +114,7 @@ impl FileKind {
         FileKind::Model,
         FileKind::Comic,
         FileKind::Plist,
+        FileKind::Shortcut,
     ];
 }
 
@@ -445,6 +447,7 @@ const KIND_EXTENSIONS: &[(&str, FileKind)] = &[
     ("cbr", FileKind::Comic),
     ("cb7", FileKind::Comic),
     ("cbt", FileKind::Comic),
+    ("lnk", FileKind::Shortcut),
 ];
 
 /// Manual page section suffix: "1".."9", optionally followed by letters ("3pm", "1ssl")
@@ -628,6 +631,7 @@ impl FileKind {
             FileKind::Model => nc("file kind", "Model Weights"),
             FileKind::Comic => nc("file kind", "Comic Book"),
             FileKind::Plist => nc("file kind", "Property List"),
+            FileKind::Shortcut => nc("file kind", "Windows Shortcut"),
             _ => return None, // FileKind::Text: the syntax language names it
         };
         Some(label)
