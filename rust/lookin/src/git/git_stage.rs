@@ -296,7 +296,9 @@ pub fn git_commit_staged(root: &[u8], message: &[u8], amend: bool) -> Result<Vec
 /// without one
 pub fn git_head_message(root: &[u8]) -> Option<Vec<u8>> {
     if is_remote(root) {
-        return run_remote(root, b"git log -1 --format=%B 2>/dev/null", None).ok().filter(|m| !m.is_empty());
+        return run_remote(root, b"git log -1 --no-show-signature --format=%B 2>/dev/null", None)
+            .ok()
+            .filter(|m| !m.is_empty());
     }
     let repo = git_lib_repo(root)?;
     let head = repo.revparse_single("HEAD^{commit}").ok()?.into_commit().ok()?;

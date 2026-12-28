@@ -1,15 +1,18 @@
 //! git_worktree_remote: the changes read from git's output.
 
 use crate::support::utf8::AsUtf8;
-use crate::support::Suite;
+use crate::support::{skip, tmp_dir, Suite};
+use lookin::git::git_remote::{FILES_COMMAND, STATUS_COMMAND};
 use lookin::git::git_worktree::ChangeGroup;
 use lookin::git::git_worktree::GitChange;
-use lookin::git::git_worktree_remote::{git_remote_parse_changes, git_remote_patch_of};
+use lookin::git::git_worktree_remote::{
+    git_remote_parse_changes, git_remote_patch_command, git_remote_patch_of, COMMAND,
+};
 
 pub const SUITE: Suite = Suite {
     name: "git_worktree_remote",
     display: false,
-    cases: &[("parse", parse), ("patch_of", patch_of)],
+    cases: &[("parse", parse), ("patch_of", patch_of), ("hostile", hostile)],
     ..Suite::BASE
 };
 
@@ -84,4 +87,37 @@ fn patch_of() {
     assert_eq!(patch(diff, "x.c"), "diff --git a/x.c b/x.c\n@@ -1 +1 @@\n-a\n+b\n");
     assert!(patch(diff, "new.c").starts_with("diff --git a/old.c b/new.c\n"));
     assert_eq!(patch(diff, "none.c"), "");
+}
+
+/// The commands run by themselves start no program named by the repository
+fn hostile() {
+    if cfg!(windows) || gtk4::glib::find_program_in_path("git").is_none() {
+        skip("no git or sh");
+        return;
+    }
+    let dir = tmp_dir("hostile-XXXXXX");
+    let sh = |command: &[u8]| {
+        let command = std::str::from_utf8(command).unwrap();
+        let out = std::process::Command::new("sh").args(["-c", command]).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{command}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let ran = dir.join(".git/ran");
+    sh(b"git init -q . && echo a > a.txt && echo '*.txt diff=x' > .gitattributes && git add . \
+&& git -c user.name=t -c user.email=t@t commit -qm first && echo b >> a.txt && echo n > new.txt \
+&& echo s > s.txt && git add s.txt \
+&& git config core.fsmonitor 'touch .git/ran; false' && git config diff.external 'touch .git/ran; true' \
+&& git config diff.x.textconv 'touch .git/ran; cat'");
+    // They do run when nothing prevents it
+    sh(b"git status");
+    assert!(ran.exists());
+    std::fs::remove_file(&ran).unwrap();
+    assert!(sh(STATUS_COMMAND).contains(" M a.txt"));
+    assert!(sh(FILES_COMMAND).contains("new.txt"));
+    assert!(sh(COMMAND).contains("1\t0\ta.txt"));
+    assert!(sh(&git_remote_patch_command(b"a.txt", ChangeGroup::Unstaged)).contains("+b"));
+    assert!(sh(&git_remote_patch_command(b"s.txt", ChangeGroup::Staged)).contains("+s"));
+    assert!(sh(&git_remote_patch_command(b"new.txt", ChangeGroup::Untracked)).contains("+n"));
+    assert!(!ran.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

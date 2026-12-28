@@ -17,8 +17,9 @@ use std::collections::HashMap;
 /// Patches longer than this are cut (as the view shows them)
 const PATCH_MAX: usize = 8 * 1024 * 1024;
 
-/// GIT_WORKTREE_REMOTE_COMMAND
-const COMMAND: &[u8] = b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git diff --cached --numstat -z -M 2>/dev/null; printf '\\001\\0'; git diff --numstat -z 2>/dev/null; printf '\\001\\0'; git ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
+/// GIT_WORKTREE_REMOTE_COMMAND (fsmonitor, external diff and textconv of the
+/// repository never run: it is read without being asked; its clean filters may)
+pub const COMMAND: &[u8] = b"git -c core.fsmonitor=false status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'; git -c core.fsmonitor=false diff --cached --no-ext-diff --no-textconv --numstat -z -M 2>/dev/null; printf '\\001\\0'; git -c core.fsmonitor=false diff --no-ext-diff --no-textconv --numstat -z 2>/dev/null; printf '\\001\\0'; git -c core.fsmonitor=false ls-files -z -o --exclude-standard 2>/dev/null | xargs -0 -r grep -IHcZ '' -- 2>/dev/null; exit 0";
 
 fn find(d: &[u8], from: usize, to: usize, c: u8) -> Option<usize> {
     d[from..to].iter().position(|&x| x == c).map(|i| from + i)
@@ -175,7 +176,7 @@ pub fn git_remote_read_changes(
 pub fn git_remote_count_changes(top: &[u8], cancel: Option<&gio::Cancellable>) -> Option<u32> {
     let out = run(
         top,
-        b"git status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
+        b"git -c core.fsmonitor=false status --porcelain=v1 -z --untracked-files=all 2>/dev/null || exit 3; printf '\\001\\0'",
         cancel,
     )?;
     Some(git_remote_parse_changes(&out, 0).0.len() as u32)
@@ -215,22 +216,27 @@ pub fn git_remote_patch_of(diff: &[u8], path: &[u8]) -> Vec<u8> {
     patch_of(diff, path)
 }
 
+/// The command giving the patch of the change of path in group
+pub fn git_remote_patch_command(path: &[u8], group: ChangeGroup) -> Vec<u8> {
+    let git = b"git -c core.fsmonitor=false -c core.quotepath=off diff --no-ext-diff --no-textconv ";
+    let tail = format!(" 2>/dev/null | head -c {PATCH_MAX}; exit 0");
+    // Staged: the whole index, for the renames (as git_worktree.c);
+    // untracked: the whole file
+    let what = match group {
+        ChangeGroup::Staged => b"--cached -M".to_vec(),
+        ChangeGroup::Unstaged => [&b"-- "[..], &quote(path)].concat(),
+        _ => [&b"--no-index -- /dev/null "[..], &quote(path)].concat(),
+    };
+    [&git[..], &what, tail.as_bytes()].concat()
+}
+
 /// The patch of the change of path in group on a remote machine (valid
 /// UTF-8), as git_change_patch() gives it
 pub fn git_remote_change_patch(top: &[u8], path: &[u8], group: ChangeGroup) -> Option<Vec<u8>> {
     if path.is_empty() {
         return None;
     }
-    let q = &quote(path)[..];
-    let tail = format!(" 2>/dev/null | head -c {PATCH_MAX}; exit 0");
-    // Staged: the whole index, for the renames (as git_worktree.c);
-    // untracked: the whole file
-    let cmd = match group {
-        ChangeGroup::Staged => [&b"git -c core.quotepath=off diff --cached -M"[..], tail.as_bytes()].concat(),
-        ChangeGroup::Unstaged => [&b"git -c core.quotepath=off diff -- "[..], q, tail.as_bytes()].concat(),
-        _ => [&b"git -c core.quotepath=off diff --no-index -- /dev/null "[..], q, tail.as_bytes()].concat(),
-    };
-    let out = run(top, &cmd, None)?;
+    let out = run(top, &git_remote_patch_command(path, group), None)?;
     let text = glib::make_valid(&out);
     Some(patch_of(&text, path))
 }

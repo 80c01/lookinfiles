@@ -19,11 +19,13 @@ use std::collections::{HashMap, HashSet};
 /// scan_git_statuses() looks at them)
 const CHILD_REPOS_MAX: u32 = 50;
 
-const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
+/// (These commands run by themselves, in repositories nobody vouched for: the
+/// program of core.fsmonitor is not started)
+pub const STATUS_COMMAND: &[u8] = b"git rev-parse --show-prefix 2>/dev/null || exit 3; printf '\\0'; git -c core.fsmonitor=false status --porcelain=v1 -z --branch --untracked-files=all 2>/dev/null; exit 0";
 const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%s\\0' \"${d%/.git}\"; done; exit 0";
 const BRANCHES_COMMAND: &[u8] = b"git for-each-ref --format='%(HEAD)%09%(refname)' refs/heads refs/remotes 2>/dev/null";
-const FILES_COMMAND: &[u8] =
-    b"git ls-files -z -c 2>/dev/null && printf '\\001\\0' && git ls-files -z -o --exclude-standard 2>/dev/null";
+pub const FILES_COMMAND: &[u8] =
+    b"git -c core.fsmonitor=false ls-files -z -c 2>/dev/null && printf '\\001\\0' && git -c core.fsmonitor=false ls-files -z -o --exclude-standard 2>/dev/null";
 
 /// The output of command run in dir and its exit
 /// status; the error when it could not run
